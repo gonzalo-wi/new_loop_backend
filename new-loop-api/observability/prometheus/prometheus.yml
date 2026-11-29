@@ -5,6 +5,10 @@ global:
 # Template rendered into /etc/prometheus/prometheus.yml at container start (see docker-compose.yml),
 # substituting ${PORT}/${ACTUATOR_USERNAME}/${ACTUATOR_PASSWORD} from the environment via envsubst.
 # This keeps the scrape port and credentials out of this file (no secrets committed).
+# PAC (PAC repository, spec 022): its scrape job is mounted at /etc/prometheus-pac.
+scrape_config_files:
+  - /etc/prometheus-pac/*.yml
+
 scrape_configs:
   - job_name: "new-loop-api"
     metrics_path: "/actuator/prometheus"
