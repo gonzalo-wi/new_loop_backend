@@ -22,6 +22,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.web.client.RestClient;
 
 import java.time.LocalDate;
@@ -31,6 +33,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -45,10 +48,9 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.http.HttpMethod.POST;
 
 /**
- * Unit tests for OdooDispatchServiceImpl. The service builds its RestClient with a hardcoded
- * {@code RestClient.create()} field, so we bind a {@link MockRestServiceServer} to a builder,
- * build a client and inject it into the (final) {@code restClient} field via reflection. This lets
- * us exercise the real {@code .exchange(...)} fluent chain and JSON parsing without changing logic.
+ * Unit tests for OdooDispatchServiceImpl. A {@link MockRestServiceServer} is bound to a builder and the
+ * resulting client is passed to the service's constructor. This lets us exercise the real
+ * {@code .exchange(...)} fluent chain and JSON parsing without a running Odoo.
  */
 @ExtendWith(MockitoExtension.class)
 class OdooDispatchServiceImplTest {
@@ -58,12 +60,14 @@ class OdooDispatchServiceImplTest {
     private static final String CREATE_URL    = BASE_URL + "/api/v1/salida/create";
     private static final String AVAILABLE_URL  = BASE_URL + "/api/v1/salida/disponibles";
     private static final String VALIDATE_URL   = BASE_URL + "/api/v1/salida/validar";
+    private static final String CANCEL_URL     = BASE_URL + "/api/v1/salida/anular";
 
     @Mock private DispenserMovementRepository dispenserMovementRepository;
     @Mock private IntegrationLogRepository    integrationLogRepository;
     @Mock private AuditService                auditService;
     @Mock private IntegrationCallMetrics      integrationCallMetrics;
     @Mock private OperationEventRecorder      operationEventRecorder;
+    @Mock private PlatformTransactionManager  transactionManager;
 
     private OdooDispatchServiceImpl service;
     private MockRestServiceServer   server;
@@ -79,9 +83,9 @@ class OdooDispatchServiceImplTest {
 
         service = new OdooDispatchServiceImpl(
                 dispenserMovementRepository, integrationLogRepository,
-                new OdooDispatchMapper(), new ObjectMapper(), auditService, integrationCallMetrics, operationEventRecorder);
+                new OdooDispatchMapper(), new ObjectMapper(), auditService, integrationCallMetrics, operationEventRecorder,
+                boundClient, transactionManager);
 
-        ReflectionTestUtils.setField(service, "restClient", boundClient);
         ReflectionTestUtils.setField(service, "baseUrl", BASE_URL);
         ReflectionTestUtils.setField(service, "apiKey", API_KEY);
 
@@ -290,6 +294,303 @@ class OdooDispatchServiceImplTest {
 
         assertThat(movement.getOdooStatus()).isEqualTo("ERROR");
         assertThat(movement.getOdooSkippedSerials()).isEmpty();
+    }
+
+    // ---------- cancelDispatch() (/salida/anular) ----------
+
+    private void markDispatched() {
+        movement.setOdooStatus("SENT");
+        movement.setOdooReference("LOOP-20260820-R1-ABCD1234");
+    }
+
+    private IntegrationLog savedLog() {
+        var logCaptor = ArgumentCaptor.forClass(IntegrationLog.class);
+        verify(integrationLogRepository).save(logCaptor.capture());
+        return logCaptor.getValue();
+    }
+
+    @Test
+    void should_returnCancelledAndLogSent_when_odooCancelsTheDispatch() {
+        markDispatched();
+        when(integrationLogRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        server.expect(requestTo(CANCEL_URL))
+                .andExpect(method(POST))
+                .andExpect(header("X-API-Key", API_KEY))
+                .andExpect(jsonPath("$.jsonrpc").value("2.0"))
+                .andExpect(jsonPath("$.method").value("call"))
+                .andExpect(jsonPath("$.params.referencia_externa").value("LOOP-20260820-R1-ABCD1234"))
+                // No second DB connection is taken while waiting on Odoo.
+                .andExpect(request -> verifyNoInteractions(transactionManager))
+                .andRespond(withSuccess(
+                        "{\"jsonrpc\":\"2.0\",\"result\":{\"success\":true,\"ya_anulado\":false,\"picking_id\":1234,"
+                                + "\"picking_name\":\"AC/INT/01500\",\"anulacion_picking_id\":1240,"
+                                + "\"anulacion_picking_name\":\"AC/INT/01506\",\"seriales_anulados\":2,"
+                                + "\"referencia_externa\":\"LOOP-20260820-R1-ABCD1234\"}}",
+                        MediaType.APPLICATION_JSON));
+
+        var outcome = service.cancelDispatch(movement);
+        server.verify();
+
+        assertThat(outcome.cancelled()).isTrue();
+        assertThat(outcome.error()).isNull();
+        var log = savedLog();
+        assertThat(log.getIntegrationName()).isEqualTo(IntegrationName.ODOO);
+        assertThat(log.getOperationType()).isEqualTo("DISPATCH_CANCEL");
+        assertThat(log.getEntityName()).isEqualTo("DispenserMovement");
+        assertThat(log.getEntityId()).isEqualTo(movementId);
+        assertThat(log.getStatus()).isEqualTo(IntegrationStatus.SENT);
+        assertThat(log.getRequestPayload()).contains("LOOP-20260820-R1-ABCD1234");
+        assertThat(log.getResponsePayload()).contains("AC/INT/01506");
+        assertThat(log.getErrorMessage()).isNull();
+        assertThat(log.getSentAt()).isNotNull();
+        verify(integrationCallMetrics).recordSuccess(IntegrationName.ODOO);
+        verify(integrationCallMetrics, never()).recordError(any());
+        // The movement itself is the caller's to save: the Odoo status keeps saying the dispatch existed.
+        verify(dispenserMovementRepository, never()).save(any());
+        verify(transactionManager).getTransaction(argThat(definition ->
+                definition.getPropagationBehavior() == TransactionDefinition.PROPAGATION_REQUIRES_NEW));
+    }
+
+    @Test
+    void should_returnCancelled_when_odooSaysItWasAlreadyCancelled() {
+        markDispatched();
+        when(integrationLogRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        server.expect(requestTo(CANCEL_URL))
+                .andRespond(withSuccess(
+                        "{\"result\":{\"success\":true,\"ya_anulado\":true,\"picking_name\":\"AC/INT/01500\"}}",
+                        MediaType.APPLICATION_JSON));
+
+        var outcome = service.cancelDispatch(movement);
+        server.verify();
+
+        assertThat(outcome.cancelled()).isTrue();
+        assertThat(savedLog().getStatus()).isEqualTo(IntegrationStatus.SENT);
+        verify(integrationCallMetrics).recordSuccess(IntegrationName.ODOO);
+    }
+
+    @Test
+    void should_returnOdooErrorWithDetailAndLogIt_when_odooRejectsTheCancel() {
+        markDispatched();
+        when(integrationLogRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        server.expect(requestTo(CANCEL_URL))
+                .andRespond(withSuccess(
+                        "{\"result\":{\"success\":false,\"error\":\"No se puede anular la carga\","
+                                + "\"detalle\":[{\"serie\":\"TP.P2739\",\"motivo\":\"La serie ya no está en el reparto\"},"
+                                + "{\"serie\":\"TP.P2740\",\"motivo\":\"Serie desconocida\"}]}}",
+                        MediaType.APPLICATION_JSON));
+
+        var outcome = service.cancelDispatch(movement);
+        server.verify();
+
+        assertThat(outcome.cancelled()).isFalse();
+        assertThat(outcome.error()).isEqualTo("Odoo no permitió anular la carga: TP.P2739 (La serie ya no está "
+                + "en el reparto), TP.P2740 (Serie desconocida). No se canceló nada.");
+        var log = savedLog();
+        assertThat(log.getStatus()).isEqualTo(IntegrationStatus.ERROR);
+        assertThat(log.getOperationType()).isEqualTo("DISPATCH_CANCEL");
+        assertThat(log.getErrorMessage()).contains("No se puede anular la carga").contains("TP.P2739");
+        assertThat(log.getResponsePayload()).contains("TP.P2739");
+        verify(integrationCallMetrics).recordError(IntegrationName.ODOO);
+        verify(operationEventRecorder).integrationError(IntegrationName.ODOO, movement);
+        verify(dispenserMovementRepository, never()).save(any());
+        // Committed on its own, so the failed attempt's log survives the caller's rollback.
+        verify(transactionManager).getTransaction(argThat(definition ->
+                definition.getPropagationBehavior() == TransactionDefinition.PROPAGATION_REQUIRES_NEW));
+        verify(transactionManager).commit(any());
+    }
+
+    @Test
+    void should_returnOdooErrorText_when_odooRejectsWithoutDetail() {
+        markDispatched();
+        when(integrationLogRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        server.expect(requestTo(CANCEL_URL))
+                .andRespond(withSuccess(
+                        "{\"result\":{\"success\":false,\"error\":\"Referencia externa desconocida\"}}",
+                        MediaType.APPLICATION_JSON));
+
+        var outcome = service.cancelDispatch(movement);
+        server.verify();
+
+        assertThat(outcome.cancelled()).isFalse();
+        assertThat(outcome.error())
+                .isEqualTo("Odoo no permitió anular la carga: Referencia externa desconocida. No se canceló nada.");
+    }
+
+    @Test
+    void should_returnOdooMessage_when_odooRejectsWithOnlyAMessageKey() {
+        markDispatched();
+        when(integrationLogRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        server.expect(requestTo(CANCEL_URL))
+                .andRespond(withSuccess(
+                        "{\"result\":{\"success\":false,\"mensaje\":\"El picking ya fue validado\"}}",
+                        MediaType.APPLICATION_JSON));
+
+        var outcome = service.cancelDispatch(movement);
+        server.verify();
+
+        assertThat(outcome.error())
+                .isEqualTo("Odoo no permitió anular la carga: El picking ya fue validado. No se canceló nada.");
+    }
+
+    @Test
+    void should_returnHttpStatus_when_odooAnswersWithAServerError() {
+        markDispatched();
+        when(integrationLogRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        server.expect(requestTo(CANCEL_URL)).andRespond(withServerError());
+
+        var outcome = service.cancelDispatch(movement);
+        server.verify();
+
+        assertThat(outcome.cancelled()).isFalse();
+        assertThat(outcome.error())
+                .isEqualTo("Odoo respondió con un error (HTTP 500). No se canceló nada; intentá de nuevo.");
+        var log = savedLog();
+        assertThat(log.getStatus()).isEqualTo(IntegrationStatus.ERROR);
+        assertThat(log.getErrorMessage()).startsWith("HTTP 500");
+        verify(integrationCallMetrics).recordError(IntegrationName.ODOO);
+    }
+
+    @Test
+    void should_returnOdooDidNotRespond_when_theCallThrows() {
+        markDispatched();
+        when(integrationLogRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        server.expect(requestTo(CANCEL_URL)).andRespond(request -> {
+            throw new java.net.http.HttpTimeoutException("request timed out");
+        });
+
+        var outcome = service.cancelDispatch(movement);
+        server.verify();
+
+        assertThat(outcome.cancelled()).isFalse();
+        assertThat(outcome.error()).isEqualTo("Odoo no respondió. No se canceló nada; intentá de nuevo en unos minutos.");
+        var log = savedLog();
+        assertThat(log.getStatus()).isEqualTo(IntegrationStatus.ERROR);
+        assertThat(log.getErrorMessage()).contains("request timed out");
+    }
+
+    @Test
+    void should_returnCancelledWithoutCallingOdoo_when_theMovementWasNeverDispatched() {
+        movement.setOdooStatus("ERROR");
+        movement.setOdooReference("LOOP-20260820-R1-ABCD1234");
+
+        var outcome = service.cancelDispatch(movement);
+
+        assertThat(outcome.cancelled()).isTrue();
+        server.verify(); // no request expected
+        verifyNoInteractions(integrationLogRepository, integrationCallMetrics, auditService, transactionManager);
+    }
+
+    // ---------- retryCancel() / retry() of a DISPATCH_CANCEL log ----------
+
+    private IntegrationLog failedCancelLog() {
+        return IntegrationLog.builder()
+                .id(UUID.randomUUID())
+                .integrationName(IntegrationName.ODOO)
+                .operationType("DISPATCH_CANCEL")
+                .entityName("DispenserMovement")
+                .entityId(movementId)
+                .status(IntegrationStatus.ERROR)
+                .errorMessage("HTTP 200 - No se puede anular la carga")
+                .retryCount(0)
+                .build();
+    }
+
+    @Test
+    void should_closeTheLogWithoutCallingOdoo_when_retryingAFailedCancel() {
+        // The cancel was blocked, so nothing waits to be undone in Odoo: the user cancels again if needed.
+        var failed = failedCancelLog();
+        when(integrationLogRepository.findById(failed.getId())).thenReturn(Optional.of(failed));
+        when(integrationLogRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.retryCancel(failed.getId());
+
+        server.verify(); // no request expected
+        assertThat(failed.getStatus()).isEqualTo(IntegrationStatus.CANCELLED);
+        assertThat(failed.getRetryCount()).isZero();
+        assertThat(failed.getErrorMessage())
+                .startsWith("HTTP 200 - No se puede anular la carga")
+                .contains("Not retried");
+        verifyNoInteractions(dispenserMovementRepository);
+    }
+
+    @Test
+    void should_neverRedispatch_when_theGenericRetryGetsACancelLog() {
+        var failed = failedCancelLog();
+        when(integrationLogRepository.findById(failed.getId())).thenReturn(Optional.of(failed));
+        when(integrationLogRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.retry(failed.getId());
+
+        server.verify(); // no /salida/create expected
+        assertThat(failed.getStatus()).isEqualTo(IntegrationStatus.CANCELLED);
+        verifyNoInteractions(dispenserMovementRepository);
+    }
+
+    @Test
+    void should_doNothing_when_retryingACancelThatWasAlreadySent() {
+        var sent = failedCancelLog();
+        sent.setStatus(IntegrationStatus.SENT);
+        when(integrationLogRepository.findById(sent.getId())).thenReturn(Optional.of(sent));
+
+        service.retryCancel(sent.getId());
+
+        server.verify();
+        verify(integrationLogRepository, never()).save(any());
+        assertThat(sent.getStatus()).isEqualTo(IntegrationStatus.SENT);
+    }
+
+    // ---------- retry() of a DISPATCH_CREATE log ----------
+
+    private IntegrationLog failedCreateLog() {
+        return IntegrationLog.builder()
+                .id(UUID.randomUUID())
+                .integrationName(IntegrationName.ODOO)
+                .operationType("DISPATCH_CREATE")
+                .entityName("DispenserMovement")
+                .entityId(movementId)
+                .status(IntegrationStatus.ERROR)
+                .errorMessage("HTTP 500 - ")
+                .retryCount(1)
+                .build();
+    }
+
+    @Test
+    void should_closeTheLogWithoutCallingOdoo_when_retryingTheDispatchOfACancelledMovement() {
+        // Its anular was skipped (never in Odoo): dispatching it now would leave an orphan picking.
+        movement.setStatus(DispenserMovementStatus.CANCELLED);
+        movement.setOdooStatus("ERROR");
+        var failed = failedCreateLog();
+        when(integrationLogRepository.findById(failed.getId())).thenReturn(Optional.of(failed));
+        when(dispenserMovementRepository.findById(movementId)).thenReturn(Optional.of(movement));
+        when(integrationLogRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.retry(failed.getId());
+
+        server.verify(); // no /salida/create expected
+        assertThat(failed.getStatus()).isEqualTo(IntegrationStatus.CANCELLED);
+        assertThat(failed.getRetryCount()).isEqualTo(1);
+        assertThat(failed.getErrorMessage()).startsWith("HTTP 500").contains("Not retried");
+        assertThat(movement.getOdooStatus()).isEqualTo("ERROR");
+        verify(dispenserMovementRepository, never()).save(any());
+    }
+
+    @Test
+    void should_resendTheDispatch_when_retryingAnActiveMovement() {
+        movement.setOdooStatus("ERROR");
+        var failed = failedCreateLog();
+        when(integrationLogRepository.findById(failed.getId())).thenReturn(Optional.of(failed));
+        when(dispenserMovementRepository.findById(movementId)).thenReturn(Optional.of(movement));
+        when(integrationLogRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(dispenserMovementRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        server.expect(requestTo(CREATE_URL))
+                .andRespond(withSuccess("{\"result\":{\"success\":true}}", MediaType.APPLICATION_JSON));
+
+        service.retry(failed.getId());
+        server.verify();
+
+        assertThat(failed.getStatus()).isEqualTo(IntegrationStatus.SENT);
+        assertThat(failed.getRetryCount()).isEqualTo(2);
+        assertThat(movement.getOdooStatus()).isEqualTo("SENT");
     }
 
     @Test

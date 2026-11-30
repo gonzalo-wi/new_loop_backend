@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -64,6 +65,19 @@ class IntegrationRetryDispatcherTest {
         dispatcher.retry(logId);
 
         verify(odooDispatchService).retry(logId);
+        verifyNoInteractions(odooRepairService, odooNoNormalizadoService, aguasEquipmentService, aguasIntegrationService);
+    }
+
+    @Test
+    void should_routeToOdooDispatchCancel_when_odooLogIsDispatchCancel() {
+        var logId = UUID.randomUUID();
+        when(integrationLogRepository.findById(logId))
+                .thenReturn(Optional.of(logWith(IntegrationName.ODOO, "DISPATCH_CANCEL", "DispenserMovement")));
+
+        dispatcher.retry(logId);
+
+        verify(odooDispatchService).retryCancel(logId);
+        verify(odooDispatchService, never()).retry(logId);
         verifyNoInteractions(odooRepairService, odooNoNormalizadoService, aguasEquipmentService, aguasIntegrationService);
     }
 

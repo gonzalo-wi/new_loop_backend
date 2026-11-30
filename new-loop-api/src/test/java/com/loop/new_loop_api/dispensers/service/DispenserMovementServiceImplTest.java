@@ -10,9 +10,11 @@ import com.loop.new_loop_api.dispensers.entity.DispenserMovementStatus;
 import com.loop.new_loop_api.dispensers.entity.DispenserMovementType;
 import com.loop.new_loop_api.dispensers.event.DispenserMovementReadyForAguasEvent;
 import com.loop.new_loop_api.dispensers.event.DispenserMovementUnregisteredSerialsExcludedEvent;
+import com.loop.new_loop_api.dispensers.exception.AguasDeleteFailedException;
 import com.loop.new_loop_api.dispensers.exception.DuplicateDispenserMovementException;
 import com.loop.new_loop_api.dispensers.exception.InvalidBaggedSerialsException;
 import com.loop.new_loop_api.dispensers.exception.MovementHasLaterReloadException;
+import com.loop.new_loop_api.dispensers.exception.OdooCancelFailedException;
 import com.loop.new_loop_api.dispensers.exception.SerialsAlreadyLoadedException;
 import com.loop.new_loop_api.dispensers.mapper.DispenserMovementMapper;
 import com.loop.new_loop_api.dispensers.metrics.DispenserMovementMetrics;
@@ -20,6 +22,7 @@ import com.loop.new_loop_api.dispensers.repository.DispenserMovementRepository;
 import com.loop.new_loop_api.integrations.aguas.service.iService.AguasEquipmentLookupService;
 import com.loop.new_loop_api.integrations.aguas.service.iService.AguasEquipmentService;
 import com.loop.new_loop_api.integrations.jmobile.service.iService.UnregisteredDispenserService;
+import com.loop.new_loop_api.integrations.odoo.service.iService.OdooCancelOutcome;
 import com.loop.new_loop_api.integrations.odoo.service.iService.OdooDispatchService;
 import com.loop.new_loop_api.routes.entity.Route;
 import com.loop.new_loop_api.routes.repository.RouteRepository;
@@ -561,6 +564,132 @@ class DispenserMovementServiceImplTest {
                 any(), any(), any(), any(), any());
     }
 
+    // ---------- cancel in Odoo (/salida/anular), blocking ----------
+
+    @Test
+    void shouldCancelInOdooBeforeDeletingInAguas_when_cancellingALoadDispatchedToOdoo() {
+        var load = loadDispatchedToOdoo();
+        load.setAguasMovementId("77");
+        when(dispenserMovementRepository.findById(load.getId())).thenReturn(Optional.of(load));
+        when(odooDispatchService.cancelDispatch(load)).thenReturn(OdooCancelOutcome.success());
+        when(aguasEquipmentService.deleteInAguas(load.getId())).thenReturn(true);
+        when(dispenserMovementRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(dispenserMovementMapper.toResponse(any())).thenReturn(DispenserMovementResponse.builder().build());
+
+        dispenserMovementService.cancelMovement(load.getId());
+
+        var order = inOrder(odooDispatchService, aguasEquipmentService);
+        order.verify(odooDispatchService).cancelDispatch(load);
+        order.verify(aguasEquipmentService).deleteInAguas(load.getId());
+        assertThat(load.getStatus()).isEqualTo(DispenserMovementStatus.CANCELLED);
+    }
+
+    @Test
+    void shouldNotCancelNorTouchAguas_when_odooRejectsTheCancel() {
+        var load = loadDispatchedToOdoo();
+        load.setAguasMovementId("77");
+        when(dispenserMovementRepository.findById(load.getId())).thenReturn(Optional.of(load));
+        when(odooDispatchService.cancelDispatch(load)).thenReturn(OdooCancelOutcome.failure(
+                "Odoo no permitió anular la carga: TP.P2739 (La serie ya no está en el reparto). No se canceló nada."));
+
+        assertThatThrownBy(() -> dispenserMovementService.cancelMovement(load.getId()))
+                .isInstanceOf(OdooCancelFailedException.class)
+                // Shown verbatim by the app: Odoo's text only, no ids nor technical detail.
+                .hasMessage("Odoo no permitió anular la carga: TP.P2739 (La serie ya no está en el reparto). "
+                        + "No se canceló nada.");
+        verify(aguasEquipmentService, never()).deleteInAguas(any());
+        verify(dispenserMovementRepository, never()).save(any());
+        verify(auditService, never()).register(any(), any(), any(), any(), any());
+        assertThat(load.getStatus()).isEqualTo(DispenserMovementStatus.SENT_TO_AGUAS);
+    }
+
+    @Test
+    void shouldLeaveTheMovementActive_when_odooCancelledButTheAguasDeleteFails() {
+        // The cancel rolls back; retrying it later gets ya_anulado from Odoo and completes.
+        var load = loadDispatchedToOdoo();
+        load.setAguasMovementId("77");
+        when(dispenserMovementRepository.findById(load.getId())).thenReturn(Optional.of(load));
+        when(odooDispatchService.cancelDispatch(load)).thenReturn(OdooCancelOutcome.success());
+        when(aguasEquipmentService.deleteInAguas(load.getId())).thenReturn(false);
+
+        assertThatThrownBy(() -> dispenserMovementService.cancelMovement(load.getId()))
+                .isInstanceOf(AguasDeleteFailedException.class);
+        verify(dispenserMovementRepository, never()).save(any());
+        assertThat(load.getStatus()).isNotEqualTo(DispenserMovementStatus.CANCELLED);
+    }
+
+    @Test
+    void shouldNotCancelInOdoo_when_cancellingAnUnload() {
+        var unload = loadDispatchedToOdoo();
+        unload.setType(DispenserMovementType.UNLOAD);
+        when(dispenserMovementRepository.findById(unload.getId())).thenReturn(Optional.of(unload));
+        when(dispenserMovementRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(dispenserMovementMapper.toResponse(any())).thenReturn(DispenserMovementResponse.builder().build());
+
+        dispenserMovementService.cancelMovement(unload.getId());
+
+        verify(odooDispatchService, never()).cancelDispatch(any());
+    }
+
+    @Test
+    void shouldNotCancelInOdoo_when_theLoadWasNeverSentToOdoo() {
+        var load = activeLoad(List.of("SN-1"));
+        when(dispenserMovementRepository.findById(load.getId())).thenReturn(Optional.of(load));
+        when(dispenserMovementRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(dispenserMovementMapper.toResponse(any())).thenReturn(DispenserMovementResponse.builder().build());
+
+        dispenserMovementService.cancelMovement(load.getId());
+
+        verify(odooDispatchService, never()).cancelDispatch(any());
+    }
+
+    @Test
+    void shouldNotCancelInOdoo_when_theOdooDispatchFailed() {
+        var load = loadDispatchedToOdoo();
+        load.setOdooStatus("ERROR");
+        when(dispenserMovementRepository.findById(load.getId())).thenReturn(Optional.of(load));
+        when(dispenserMovementRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(dispenserMovementMapper.toResponse(any())).thenReturn(DispenserMovementResponse.builder().build());
+
+        dispenserMovementService.cancelMovement(load.getId());
+
+        verify(odooDispatchService, never()).cancelDispatch(any());
+    }
+
+    @Test
+    void shouldCancelInOdooBeforeValidatingTheNewLoad_when_editingALoadDispatchedToOdoo() {
+        // Otherwise /salida/validar would still see the repeated serials in the reparto and exclude them.
+        var original = loadDispatchedToOdoo();
+        when(dispenserMovementRepository.findById(original.getId())).thenReturn(Optional.of(original));
+        when(odooDispatchService.cancelDispatch(original)).thenReturn(OdooCancelOutcome.success());
+        when(dispenserMovementRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        stubLoadMovementUpToSave();
+        stubSaveAndResponse();
+
+        dispenserMovementService.updateMovement(original.getId(), loadRequest(List.of("SN-1")));
+
+        var order = inOrder(odooDispatchService);
+        order.verify(odooDispatchService).cancelDispatch(original);
+        order.verify(odooDispatchService).findUnavailableEquipos(any());
+    }
+
+    @Test
+    void shouldNotCreateTheNewLoad_when_editingAndOdooRejectsTheCancel() {
+        var original = loadDispatchedToOdoo();
+        when(dispenserMovementRepository.findById(original.getId())).thenReturn(Optional.of(original));
+        when(odooDispatchService.cancelDispatch(original))
+                .thenReturn(OdooCancelOutcome.failure(
+                        "Odoo no respondió. No se canceló nada; intentá de nuevo en unos minutos."));
+
+        assertThatThrownBy(() -> dispenserMovementService.updateMovement(original.getId(), loadRequest(List.of("SN-1"))))
+                .isInstanceOf(OdooCancelFailedException.class)
+                .hasMessage("Odoo no respondió. No se canceló nada; intentá de nuevo en unos minutos.");
+        verify(aguasEquipmentService, never()).deleteInAguas(any());
+        verify(odooDispatchService, never()).findUnavailableEquipos(any());
+        verify(dispenserMovementRepository, never()).saveAndFlush(any());
+        assertThat(original.getStatus()).isEqualTo(DispenserMovementStatus.SENT_TO_AGUAS);
+    }
+
     @Test
     void shouldFlagReloadsInTheListing_when_anEarlierLoadExistsForTheSameRouteAndDate() {
         var first  = activeLoad(List.of("SN-1"));
@@ -597,6 +726,13 @@ class DispenserMovementServiceImplTest {
                 .createdAt(java.time.LocalDateTime.now().minusHours(1))
                 .serials(new java.util.ArrayList<>(serials))
                 .build();
+    }
+
+    private static DispenserMovement loadDispatchedToOdoo() {
+        var load = activeLoad(List.of("SN-1"));
+        load.setOdooStatus(DispenserMovement.ODOO_STATUS_SENT);
+        load.setOdooReference("LOOP-20261130-1-ABCD1234");
+        return load;
     }
 
     private void stubUnloadMovementUpToSave() {

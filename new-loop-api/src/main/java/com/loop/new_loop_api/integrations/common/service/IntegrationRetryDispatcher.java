@@ -5,6 +5,7 @@ import com.loop.new_loop_api.integrations.aguas.service.iService.AguasIntegratio
 import com.loop.new_loop_api.integrations.common.entity.IntegrationName;
 import com.loop.new_loop_api.integrations.common.exception.IntegrationLogNotFoundException;
 import com.loop.new_loop_api.integrations.common.repository.IntegrationLogRepository;
+import com.loop.new_loop_api.integrations.odoo.service.OdooDispatchServiceImpl;
 import com.loop.new_loop_api.integrations.odoo.service.OdooNoNormalizadoServiceImpl;
 import com.loop.new_loop_api.integrations.odoo.service.iService.OdooDispatchService;
 import com.loop.new_loop_api.integrations.odoo.service.iService.OdooNoNormalizadoService;
@@ -41,6 +42,8 @@ public class IntegrationRetryDispatcher {
             var operation = integrationLog.getOperationType();
             if (OPERATION_REPAIR_CREATE.equals(operation)) {
                 odooRepairService.retry(logId);
+            } else if (OdooDispatchServiceImpl.OPERATION_CANCEL.equals(operation)) {
+                odooDispatchService.retryCancel(logId);
             } else if (OdooNoNormalizadoServiceImpl.OPERATION.equals(operation)) {
                 odooNoNormalizadoService.retry(logId);
             } else {
