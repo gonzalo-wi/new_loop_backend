@@ -3,6 +3,8 @@ package com.loop.new_loop_api.integrations.odoo.mapper;
 import com.loop.new_loop_api.dispensers.entity.DispenserMovement;
 import com.loop.new_loop_api.integrations.odoo.dto.OdooDispatchAvailableParams;
 import com.loop.new_loop_api.integrations.odoo.dto.OdooDispatchAvailableRequest;
+import com.loop.new_loop_api.integrations.odoo.dto.OdooDispatchCancelParams;
+import com.loop.new_loop_api.integrations.odoo.dto.OdooDispatchCancelRequest;
 import com.loop.new_loop_api.integrations.odoo.dto.OdooDispatchCreateParams;
 import com.loop.new_loop_api.integrations.odoo.dto.OdooDispatchCreateRequest;
 import com.loop.new_loop_api.integrations.odoo.dto.OdooDispatchValidateParams;
@@ -56,6 +58,17 @@ public class OdooDispatchMapper {
                 .build();
 
         return OdooDispatchAvailableRequest.builder()
+                .params(params)
+                .build();
+    }
+
+    /** {@code referenciaExterna} is the one the movement was dispatched with in /salida/create. */
+    public OdooDispatchCancelRequest toCancelRequest(String referenciaExterna) {
+        var params = OdooDispatchCancelParams.builder()
+                .referenciaExterna(referenciaExterna)
+                .build();
+
+        return OdooDispatchCancelRequest.builder()
                 .params(params)
                 .build();
     }

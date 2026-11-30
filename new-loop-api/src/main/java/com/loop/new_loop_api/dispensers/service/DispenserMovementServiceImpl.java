@@ -16,6 +16,7 @@ import com.loop.new_loop_api.dispensers.exception.DispenserMovementNotFoundExcep
 import com.loop.new_loop_api.dispensers.exception.DuplicateDispenserMovementException;
 import com.loop.new_loop_api.dispensers.exception.InvalidBaggedSerialsException;
 import com.loop.new_loop_api.dispensers.exception.MovementHasLaterReloadException;
+import com.loop.new_loop_api.dispensers.exception.OdooCancelFailedException;
 import com.loop.new_loop_api.dispensers.exception.SerialsAlreadyLoadedException;
 import com.loop.new_loop_api.dispensers.mapper.DispenserMovementMapper;
 import com.loop.new_loop_api.dispensers.metrics.DispenserMovementMetrics;
@@ -145,6 +146,7 @@ public class DispenserMovementServiceImpl implements DispenserMovementService {
         var movement = findMovementById(id);
         ensureNotCancelled(movement);
         ensureNoLaterReload(movement);
+        cancelInOdooIfDispatched(movement);
         deleteInAguasIfSent(movement);
         movement.setStatus(DispenserMovementStatus.CANCELLED);
         var saved    = dispenserMovementRepository.save(movement);
@@ -405,6 +407,22 @@ public class DispenserMovementServiceImpl implements DispenserMovementService {
 
     private DispenserMovementResponse toResponse(DispenserMovement movement, boolean reload) {
         return dispenserMovementMapper.toResponse(movement).toBuilder().reload(reload).build();
+    }
+
+    /**
+     * Gives the load's dispensers back to Odoo's expedición, synchronously, so an edit's new load is validated
+     * once they are back. Blocking: if Odoo rejects it or does not answer, nothing changes in Loop nor Aguas.
+     * Before Aguas because the Aguas delete cannot be undone, while anular is idempotent by referencia_externa:
+     * if the Aguas delete fails afterwards the cancel rolls back, and cancelling again gets "ya_anulado" and
+     * completes. Same if an edit's create fails after this.
+     */
+    private void cancelInOdooIfDispatched(DispenserMovement movement) {
+        if (!movement.isDispatchedToOdoo()) return;
+        var outcome = odooDispatchService.cancelDispatch(movement);
+        if (!outcome.cancelled()) {
+            log.warn("Cancel of dispenser movement {} blocked by Odoo: {}", movement.getId(), outcome.error());
+            throw new OdooCancelFailedException(outcome.error());
+        }
     }
 
     private void deleteInAguasIfSent(DispenserMovement movement) {

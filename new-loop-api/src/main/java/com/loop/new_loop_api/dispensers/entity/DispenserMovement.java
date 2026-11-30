@@ -23,6 +23,9 @@ public class DispenserMovement {
 
     private static final int COLLECTION_BATCH_SIZE = 100;
 
+    /** Value of {@code odooStatus} once Odoo accepted the dispatch (salida) of a LOAD. */
+    public static final String ODOO_STATUS_SENT = "SENT";
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
@@ -159,5 +162,10 @@ public class DispenserMovement {
 
     public boolean isBagged(String serial) {
         return baggedSerials != null && baggedSerials.stream().anyMatch(serial::equalsIgnoreCase);
+    }
+
+    /** A LOAD whose dispensers Odoo moved to the reparto: cancelling it must undo that in Odoo. */
+    public boolean isDispatchedToOdoo() {
+        return type == DispenserMovementType.LOAD && ODOO_STATUS_SENT.equals(odooStatus) && odooReference != null;
     }
 }
