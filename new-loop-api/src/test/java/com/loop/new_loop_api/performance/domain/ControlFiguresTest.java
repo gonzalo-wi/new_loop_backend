@@ -21,6 +21,19 @@ class ControlFiguresTest {
     }
 
     @Test
+    void shouldReturnZerosWhenEveryProductIsInZero() {
+        var control = StockControl.builder().build();
+        control.getItems().add(item(control, "Bidón 20L", 0, 0, 0));
+        control.getItems().add(item(control, "Dispenser", 0, 0, 0));
+
+        var figures = ControlFigures.of(control);
+
+        assertThat(figures.itemsCount()).isZero();
+        assertThat(figures.unitsTotal()).isZero();
+        assertThat(figures.items()).isEmpty();
+    }
+
+    @Test
     void shouldLeaveOutProductsWithoutQuantities() {
         var control = StockControl.builder().build();
         control.getItems().add(item(control, "Bidón 20L", 10, 8, 2));

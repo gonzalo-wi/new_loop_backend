@@ -20,6 +20,12 @@
   - Panel branch feat/viewer-role, app branch feat/clarkista-load-forecast. Deploy the panel together with
     the backend: the panel maps unknown roles to "controller", so an old panel would show a viewer the full menu
     (the API still answers 403).
+  - Change 2026-12-11 (FR-10a, branch fix/forecast-ignore-empty-exits): an EXIT with every
+    product in 0 ("Sale sin carga" from the app) is not a reference load: out of the divisor and of
+    `basedOnDates`. Filter lives in the domain (`ReferenceLoad.carriedProducts`), not in the query, so it is
+    testable without Postgres. Owner asked to proceed without approval; assumptions are in the spec.
+    Suite: 802 run, 0 failures, 54 skipped. Open: does Aguas accept an exit with every product total 0
+    (the mapper sends the whole catalog with 0)?
 - **001-operational-metrics** — Status: draft (spec written 2026-10-28, open questions answered the same day).
   - Durable, append-only operational events per user (controls, dispenser movements), separate from
     `audit_logs`, which keeps its one-year retention and free-form JSON.

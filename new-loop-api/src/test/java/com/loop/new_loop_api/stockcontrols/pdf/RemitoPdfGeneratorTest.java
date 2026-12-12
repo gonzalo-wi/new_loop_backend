@@ -84,6 +84,20 @@ class RemitoPdfGeneratorTest {
     }
 
     @Test
+    void shouldSayNoProductsWereLoadedWhenEveryProductIsInZero() throws IOException {
+        var control = controlWithItems(0);
+        addItem(control, "SODA", "Soda 2 litros", 0, 6);
+        addItem(control, "BID20", "Bidón 20 litros", 0, null);
+
+        try (var reader = new PdfReader(generator.generate(control, false))) {
+            assertThat(reader.getNumberOfPages()).isEqualTo(1);
+            var text = new PdfTextExtractor(reader).getTextFromPage(1);
+            assertThat(text).contains("No se registraron productos con cantidad.", "Controló", "Repartidor");
+            assertThat(text).doesNotContain("Soda 2 litros", "Bidón 20 litros");
+        }
+    }
+
+    @Test
     void shouldPutEachRemitoOfBatchOnItsOwnPageInOrder() throws IOException {
         var pages = List.of(
                 new RemitoPdfGenerator.RemitoPage(controlForRoute("11"), false),

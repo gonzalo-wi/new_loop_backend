@@ -81,6 +81,19 @@ forecast(user, routeNumber):
 - More than one route of the branch with the same number → treated as not found (it should not
   happen within a branch, and guessing would show the wrong truck).
 
+### Change 2026-12-11 — exits without load (FR-10a)
+- `loadforecast/domain/ReferenceLoad.java`: `carriedProducts()` — true when some product has quantity > 0.
+- `loadforecast/domain/LoadForecastCalculator.java`: drops loads that carried nothing before averaging,
+  so the divisor is the number of real loads.
+- `loadforecast/service/LoadForecastServiceImpl.java`: applies the same predicate before building
+  `basedOnDates`, so the dates and the divisor always agree.
+- Decision: filter in the domain, not in `findReferenceControls`. Discarded: a `having sum(...) > 0` /
+  `exists` clause in the JPQL query — only testable against Postgres (those tests are skipped by default)
+  and it would hide the rule in the repository. At most 4 controls are read, so filtering in memory costs nothing.
+- No schema, contract or dependency change: the response shape is the same.
+- Tests: `ReferenceLoadTest`, `LoadForecastCalculatorTest` (divisor, all empty), `LoadForecastServiceImplTest`
+  (`basedOnDates` and items; only control is empty → no data).
+
 ## 4. API contract (panel and app build against this)
 
 `GET /load-forecast?routeNumber=179` — roles CLARKISTA (own branch), ADMIN.

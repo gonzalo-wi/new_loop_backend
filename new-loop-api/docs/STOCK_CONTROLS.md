@@ -502,6 +502,7 @@ Para el clarkista que carga los camiones: qué suele llevar el reparto el **pró
 - **Día de carga** (`loadDate`): mañana, o el lunes si mañana es domingo (la misma fecha que toma una salida creada hoy). Lo calcula el servidor en hora de Argentina.
 - **Días de referencia**: los 4 mismos días de la semana anteriores al día de carga (ej. para el martes 17/11: 10/11, 03/11, 27/10 y 20/10).
 - **Cantidad por producto**: promedio del `totalQuantity` de los controles de **salida** no cancelados del reparto en esos días. Se divide por la cantidad de controles encontrados (si hubo 2 de 4, por 2), un producto que falta en un control cuenta como 0, y se redondea al entero (2,5 → 3). Los productos que dan 0 no se devuelven.
+- **Salidas sin carga**: un control de salida con todos los productos en 0 ("Sale sin carga": el camión sale vacío de planta y vuelve con carga) no cuenta como carga de referencia. No entra en el promedio (ni suma ceros ni cuenta en el divisor) y su fecha no aparece en `basedOnDates`. Si era el único control de referencia, la respuesta viene sin datos.
 - El reparto se busca por número entre los repartos **activos de la sucursal** del clarkista ("Rto 179" para 179). Un ADMIN busca en todas las sucursales.
 
 Respuesta `200`:
