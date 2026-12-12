@@ -21,8 +21,10 @@ public final class LoadForecastCalculator {
     /**
      * Divides by the loads found, not by the weeks looked at: a week without a control is a week without
      * data, not a week the truck went out empty. A product missing from a load counts as 0 for that load.
+     * An exit with every product in zero is not a load either: it is left out of the divisor.
      */
-    public static List<ForecastItem> forecast(List<ReferenceLoad> loads) {
+    public static List<ForecastItem> forecast(List<ReferenceLoad> referenceLoads) {
+        var loads = referenceLoads.stream().filter(ReferenceLoad::carriedProducts).toList();
         if (loads.isEmpty()) return List.of();
 
         Map<UUID, LoadedProduct> products = new LinkedHashMap<>();

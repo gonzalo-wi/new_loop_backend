@@ -51,7 +51,10 @@ public class LoadForecastServiceImpl implements LoadForecastService {
 
         var controls = stockControlRepository.findReferenceControls(
                 route.getId(), ControlType.EXIT, LoadDay.referenceDays(loadDay), ControlStatus.CANCELLED);
-        var loads = controls.stream().map(LoadForecastServiceImpl::toReferenceLoad).toList();
+        var loads = controls.stream()
+                .map(LoadForecastServiceImpl::toReferenceLoad)
+                .filter(ReferenceLoad::carriedProducts)
+                .toList();
 
         var basedOn = loads.stream().map(ReferenceLoad::date).sorted(Comparator.naturalOrder()).toList();
         var items   = LoadForecastCalculator.forecast(loads).stream()

@@ -28,8 +28,9 @@ remitos, which marks them printed; see FR-6).
 - **Load day**: the next delivery day after today (Argentina time): tomorrow, or Monday when tomorrow
   is Sunday. It is the same date an exit control created today gets.
 - **Reference days**: the 4 dates 7, 14, 21 and 28 days before the load day (same weekday).
-- **Reference control**: a non-cancelled EXIT control of the route whose control date is a reference day.
-  There is at most one per route and date.
+- **Reference control**: a non-cancelled EXIT control of the route whose control date is a reference day
+  and that has at least one product with quantity greater than 0 (see FR-10a). There is at most one per
+  route and date.
 - **Forecast quantity** of a product: the average of that product's quantity across the reference
   controls found (a product missing from a control counts as 0), rounded half up to a whole number.
 
@@ -67,6 +68,12 @@ remitos, which marks them printed; see FR-6).
   "route not found" (404).
 - FR-10: IF the route has no reference control, THEN THE SYSTEM SHALL return the route and load day with
   an empty product list (no data), not an error.
+- FR-10a (added 2026-12-11; rule confirmed by the owner 2026-12-12): IF an EXIT control on a reference day has every
+  product with quantity 0 (an exit sent as "Sale sin carga": the truck leaves the plant empty and comes
+  back loaded), THEN THE SYSTEM SHALL NOT treat it as a reference control: it SHALL NOT count in the
+  average (neither its zeros nor in the number of controls divided by) and its date SHALL NOT be listed
+  among the reference days that had a reference control. IF that leaves the route without reference
+  controls, FR-10 applies (empty product list, no error).
 - FR-11: THE SYSTEM SHALL compute the load day from the server clock in Argentina time, never from the
   device.
 - FR-12: IF a forklift operator calls anything other than the forecast and what the app needs to start
@@ -103,8 +110,25 @@ remitos, which marks them printed; see FR-6).
 - NFR-2: Neither role SHALL be able to change any data through the API, regardless of what the UI shows,
   except a viewer marking their branch's remitos printed (FR-6).
 
+## Assumptions (FR-10a, 2026-12-11)
+The owner asked to proceed without stopping for approval; these were decided by Claude and are open to change
+Confirmed by the owner (2026-12-12): exits in zero are ignored and never averaged (only supervisors or one-off
+cases leave in zero, and they do not load bottles on racks). The owner did not comment separately on the two
+details below (an exit without lines counts as without load; the window is not shifted to an older week).
+- "Every product with quantity 0" looks only at the loaded total of each product; a missing quantity counts
+  as 0, and an EXIT control without any product line is also treated as an exit without load.
+- The rule applies to any such control regardless of how it was created (app option or typed zeros).
+- An exit without load is still stored, sent to Aguas and printable as a remito as any other exit; only
+  the forecast ignores it.
+  Confirmed by the owner (2026-12-12): Aguas accepts an exit with every product in 0, the same as an
+  entry, so the whole catalog is sent in zero; if Aguas still rejects one, the normal integration error
+  (and no remito) is the expected outcome.
+- A week whose exit had no load is a week without data: the forecast is not shifted to an older week to
+  make up for it (the window stays at the 4 reference days).
+
 ## Out of scope
 - Changing the driver's "Sugerir pedido" (it keeps copying last week's order).
+- Any change to what is sent to Aguas or printed on the remito for an exit without load.
 - Skipping holidays when picking the load day or the reference days.
 - Choosing a load day other than the next delivery day.
 - Viewers seeing anything outside stock controls (orders, dispensers, statistics...).

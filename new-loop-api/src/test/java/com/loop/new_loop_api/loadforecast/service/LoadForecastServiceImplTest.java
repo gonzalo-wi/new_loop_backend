@@ -97,6 +97,36 @@ class LoadForecastServiceImplTest {
     }
 
     @Test
+    void shouldLeaveOutAnExitWithEveryProductInZero_fromTheAverageAndTheDatesItIsBasedOn() {
+        loggedAs(Role.CLARKISTA, ciudadela);
+        var rto179 = route("Rto 179", ciudadela, true);
+        var bidon  = Product.builder().id(UUID.randomUUID()).code("B20").name("Bidon 20 L").displayOrder(1).build();
+        when(routeRepository.findByRouteNumber(179)).thenReturn(List.of(rto179));
+        when(stockControlRepository.findReferenceControls(rto179.getId(), ControlType.EXIT, REFERENCE_DAYS, ControlStatus.CANCELLED))
+                .thenReturn(List.of(exit(LocalDate.of(2026, 11, 10), bidon, 100), exit(LocalDate.of(2026, 11, 3), bidon, 0)));
+
+        var forecast = service.forecast(179);
+
+        assertThat(forecast.basedOnDates()).containsExactly(LocalDate.of(2026, 11, 10));
+        assertThat(forecast.items()).containsExactly(new LoadForecastItemResponse("B20", "Bidon 20 L", 100));
+    }
+
+    @Test
+    void shouldAnswerNoData_when_theOnlyReferenceControlHasEveryProductInZero() {
+        loggedAs(Role.CLARKISTA, ciudadela);
+        var rto179 = route("Rto 179", ciudadela, true);
+        var bidon  = Product.builder().id(UUID.randomUUID()).code("B20").name("Bidon 20 L").displayOrder(1).build();
+        when(routeRepository.findByRouteNumber(179)).thenReturn(List.of(rto179));
+        when(stockControlRepository.findReferenceControls(rto179.getId(), ControlType.EXIT, REFERENCE_DAYS, ControlStatus.CANCELLED))
+                .thenReturn(List.of(exit(LocalDate.of(2026, 11, 10), bidon, 0)));
+
+        var forecast = service.forecast(179);
+
+        assertThat(forecast.basedOnDates()).isEmpty();
+        assertThat(forecast.items()).isEmpty();
+    }
+
+    @Test
     void shouldAnswerNoData_when_theRouteHasNoReferenceControl() {
         loggedAs(Role.CLARKISTA, ciudadela);
         var rto179 = route("Rto 179", ciudadela, true);

@@ -39,6 +39,27 @@ class LoadForecastCalculatorTest {
     }
 
     @Test
+    void shouldNotCountAnExitWithEveryProductInZeroAsALoad() {
+        var items = LoadForecastCalculator.forecast(List.of(
+                load("2026-11-10", bidon(100), sifon(10)),
+                load("2026-11-03", bidon(0), sifon(0)),      // left the plant empty
+                load("2026-10-27", bidon(120), sifon(0))));
+
+        assertThat(items).containsExactly(
+                new ForecastItem("B20", "Bidón 20 L", 110),  // 220 / 2, not / 3
+                new ForecastItem("SIF", "Sifón", 5));
+    }
+
+    @Test
+    void shouldReturnNothing_when_everyReferenceLoadIsEmpty() {
+        var items = LoadForecastCalculator.forecast(List.of(
+                load("2026-11-10", bidon(0), sifon(0)),
+                load("2026-11-03")));
+
+        assertThat(items).isEmpty();
+    }
+
+    @Test
     void shouldRoundHalfUp() {
         var items = LoadForecastCalculator.forecast(List.of(
                 load("2026-11-10", bidon(3), sifon(1)),

@@ -30,3 +30,7 @@ Status: approved (user, 2026-11-16, chat)
 - [x] **T8. Docs and full suite.** —
   - Done when: `API.md`, `docs/STOCK_CONTROLS.md` and `docs/AUTH.md` describe the roles and the
     endpoint; `CHANGELOG.md` has the entry; `./mvnw test` is green.
+- [x] **T9. Exits without load are not reference loads (change 2026-12-11).** FR-10a
+  - Done when: `ReferenceLoadTest`, `LoadForecastCalculatorTest` and `LoadForecastServiceImplTest` show an
+    EXIT with every product in 0 left out of the divisor and of `basedOnDates` (and "no data" when it is
+    the only control); `docs/STOCK_CONTROLS.md` and `CHANGELOG.md` describe it; `./mvnw test` is green.
