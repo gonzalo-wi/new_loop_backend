@@ -146,3 +146,19 @@
 - A multipart Content-Type with a corrupt body (`MultipartException`, not the max-size one) answers 400 on the
   receipts path only (user decision); on any other path it keeps the generic 500.
 - App side (photo picker in "Mi rendición") is a separate change in `react-nati`.
+
+## Spec 010 — Analytics exports (2026-12-11)
+- Plant request (Trello "Loop analíticas"). Spec, plan and tasks written and implemented in one delegated run
+  (owner: "proceed without stopping"); the defaults taken are in the spec under "Assumptions / open questions".
+  Branch `feat/analytics-exports` (worktree `loop-worktrees/api-analytics`).
+- Two read-only endpoints for the panel's CSV exports, same scope and range rules as `/performance/routes`:
+  `GET /performance/routes/arrivals` (one row per live ENTRY: date, routeCode, branchName, arrivedAt "HH:mm:ss")
+  and `GET /performance/load-balance` (per complete trip and product: loaded = EXIT total, returnedFull = ENTRY full).
+  The JSON names are fixed with the panel.
+- Pairing and ordering live in pure classes (`LoadBalanceCalculator`, `RouteArrivalsExport`, `RouteCodeOrder`);
+  the queries have no ORDER BY. Route order = number in the code (`RouteNumber`), non-numbered codes last.
+- The lines query LEFT JOINs only the useful items (EXIT total > 0, ENTRY full > 0; controls store the whole
+  catalog zero-filled): an ENTRY whose items are all zero ("Vino sin carga") still completes its trip.
+- `AnalyticsExportRepositoryTest` has not run against Postgres yet: it needs `LOOP_TEST_DB_URL` on the local
+  database.
+- Security: no config change. `/performance/**` falls to the read-only allowlist rule, pinned by tests.

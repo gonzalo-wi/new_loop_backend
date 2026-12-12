@@ -13,6 +13,13 @@ import com.loop.new_loop_api.loadforecast.dto.LoadForecastItemResponse;
 import com.loop.new_loop_api.loadforecast.dto.LoadForecastResponse;
 import com.loop.new_loop_api.loadforecast.exception.ForecastRouteNotFoundException;
 import com.loop.new_loop_api.loadforecast.service.iService.LoadForecastService;
+import com.loop.new_loop_api.performance.controller.PerformanceController;
+import com.loop.new_loop_api.performance.dto.LoadBalanceResponse;
+import com.loop.new_loop_api.performance.dto.RouteArrivalsResponse;
+import com.loop.new_loop_api.performance.service.iService.AnalyticsExportService;
+import com.loop.new_loop_api.performance.service.iService.AuditHistoryImportService;
+import com.loop.new_loop_api.performance.service.iService.PerformanceMetricsService;
+import com.loop.new_loop_api.performance.service.iService.RouteStatisticsService;
 import com.loop.new_loop_api.settlements.controller.SettlementController;
 import com.loop.new_loop_api.settlements.service.iService.DriverReceiptService;
 import com.loop.new_loop_api.settlements.service.iService.DriverSettlementService;
@@ -23,6 +30,9 @@ import com.loop.new_loop_api.users.controller.UserController;
 import com.loop.new_loop_api.users.entity.Role;
 import com.loop.new_loop_api.users.service.iService.UserService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -54,7 +64,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** The real app filter chain against a few real controllers whose services are mocked. */
 @WebMvcTest(controllers = {UserController.class, AppVersionController.class, AuthController.class, HealthController.class,
-        HolidayController.class, StockControlController.class, SettlementController.class, LoadForecastController.class})
+        HolidayController.class, StockControlController.class, SettlementController.class, LoadForecastController.class,
+        PerformanceController.class})
 @Import({SecurityConfig.class, JwtAuthenticationFilter.class, JsonAuthErrorHandler.class, JwtService.class, SecurityConfigTest.SystemClock.class})
 @TestPropertySource(properties = {
         "app.jwt.secret=" + SecurityConfigTest.SECRET,
@@ -86,6 +97,10 @@ class SecurityConfigTest {
     @MockitoBean private DriverSettlementService driverSettlementService;
     @MockitoBean private DriverReceiptService    driverReceiptService;
     @MockitoBean private LoadForecastService     loadForecastService;
+    @MockitoBean private PerformanceMetricsService performanceMetricsService;
+    @MockitoBean private AuditHistoryImportService auditHistoryImportService;
+    @MockitoBean private RouteStatisticsService    routeStatisticsService;
+    @MockitoBean private AnalyticsExportService    analyticsExportService;
 
     private String tokenFor(String username, Role role) {
         when(authenticatedUserCache.findActive(username))
@@ -242,6 +257,65 @@ class SecurityConfigTest {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get("/load-forecast").param("routeNumber", "abc").header("Authorization", auth))
                 .andExpect(status().isBadRequest());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/performance/routes", "/performance/routes/arrivals", "/performance/load-balance"})
+    void shouldAnswer401_when_performanceDataIsReadWithoutAToken(String path) throws Exception {
+        mockMvc.perform(get(path)).andExpect(status().isUnauthorized());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "VISUALIZADOR, /performance/routes",
+            "VISUALIZADOR, /performance/routes/arrivals",
+            "VISUALIZADOR, /performance/load-balance",
+            "CLARKISTA,    /performance/routes",
+            "CLARKISTA,    /performance/routes/arrivals",
+            "CLARKISTA,    /performance/load-balance",
+    })
+    void shouldAnswer403_when_aReadOnlyRoleReadsPerformanceData(Role role, String path) throws Exception {
+        mockMvc.perform(get(path).header("Authorization", "Bearer " + tokenFor("readonly", role)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldLetAnAdminReadTheRouteArrivalsWithTheAgreedFieldNames() throws Exception {
+        var from = java.time.LocalDate.of(2026, 12, 1);
+        var to   = java.time.LocalDate.of(2026, 12, 31);
+        when(analyticsExportService.getRouteArrivals(from, to, null)).thenReturn(new RouteArrivalsResponse(from, to,
+                List.of(new RouteArrivalsResponse.Arrival(from, "Rto 2", "Ciudadela", "19:05:09"))));
+
+        mockMvc.perform(get("/performance/routes/arrivals").param("from", "2026-12-01").param("to", "2026-12-31")
+                        .header("Authorization", "Bearer " + tokenFor("boss", Role.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.from").value("2026-12-01"))
+                .andExpect(jsonPath("$.data.to").value("2026-12-31"))
+                .andExpect(jsonPath("$.data.arrivals[0].date").value("2026-12-01"))
+                .andExpect(jsonPath("$.data.arrivals[0].routeCode").value("Rto 2"))
+                .andExpect(jsonPath("$.data.arrivals[0].branchName").value("Ciudadela"))
+                .andExpect(jsonPath("$.data.arrivals[0].arrivedAt").value("19:05:09"));
+    }
+
+    @Test
+    void shouldLetAnAdminReadTheLoadBalanceWithTheAgreedFieldNames() throws Exception {
+        var from = java.time.LocalDate.of(2026, 12, 1);
+        var to   = java.time.LocalDate.of(2026, 12, 31);
+        when(analyticsExportService.getLoadBalance(from, to, null)).thenReturn(new LoadBalanceResponse(from, to,
+                List.of(new LoadBalanceResponse.Row(from, "Rto 2", "Ciudadela", "B20", "Bidon 20 L", 100, 12))));
+
+        mockMvc.perform(get("/performance/load-balance").param("from", "2026-12-01").param("to", "2026-12-31")
+                        .header("Authorization", "Bearer " + tokenFor("boss", Role.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.from").value("2026-12-01"))
+                .andExpect(jsonPath("$.data.to").value("2026-12-31"))
+                .andExpect(jsonPath("$.data.rows[0].date").value("2026-12-01"))
+                .andExpect(jsonPath("$.data.rows[0].routeCode").value("Rto 2"))
+                .andExpect(jsonPath("$.data.rows[0].branchName").value("Ciudadela"))
+                .andExpect(jsonPath("$.data.rows[0].productCode").value("B20"))
+                .andExpect(jsonPath("$.data.rows[0].productName").value("Bidon 20 L"))
+                .andExpect(jsonPath("$.data.rows[0].loaded").value(100))
+                .andExpect(jsonPath("$.data.rows[0].returnedFull").value(12));
     }
 
     @Test

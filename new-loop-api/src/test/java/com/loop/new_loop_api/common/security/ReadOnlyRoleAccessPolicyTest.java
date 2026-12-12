@@ -44,6 +44,9 @@ class ReadOnlyRoleAccessPolicyTest {
             "DELETE, /stock-controls/" + CONTROL_ID,
             "POST,  /settlements/me/receipts",
             "GET,   /settlements/me",
+            "GET,   /performance/routes",
+            "GET,   /performance/routes/arrivals",
+            "GET,   /performance/load-balance",
     })
     void shouldDenyViewerEverythingElse(String method, String path) {
         assertThat(ReadOnlyRoleAccessPolicy.allows(Role.VISUALIZADOR, method, path)).isFalse();
@@ -63,6 +66,9 @@ class ReadOnlyRoleAccessPolicyTest {
             "GET,  /routes",
             "POST, /orders",
             "POST, /settlements/me/receipts",
+            "GET,  /performance/routes",
+            "GET,  /performance/routes/arrivals",
+            "GET,  /performance/load-balance",
     })
     void shouldDenyClarkistaEverythingElse(String method, String path) {
         assertThat(ReadOnlyRoleAccessPolicy.allows(Role.CLARKISTA, method, path)).isFalse();

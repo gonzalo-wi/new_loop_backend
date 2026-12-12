@@ -281,3 +281,84 @@ SUPERVISOR (solo la suya), máximo 92 días, por defecto la semana actual. Spec 
 | `rejectionsByRoute[]` | `rejections`, `rejectedControls`, `arrivals`, `rate` y hasta 3 `reasons[]` |
 
 Promedios, medianas y tasas sin datos vuelven `null`, nunca `0`.
+
+## 5. Llegadas del rango (para exportar)
+
+```
+GET /performance/routes/arrivals?from=2026-12-01&to=2026-12-31&branchId=...
+```
+
+Una fila por **llegada** (control de ENTRADA no cancelado) con fecha de control en el rango. Sirve para
+exportar un mes entero y ver, por ejemplo, quién llegó después de las 19:00; el archivo lo arma el panel.
+`GET /performance/routes` solo trae los repartos de cada hora cuando el rango es de un día. Spec 010.
+
+Mismas reglas de acceso y de rango que el resumen: ADMIN (todas las sucursales o la que elija),
+SUPERVISOR (solo la suya), otros roles `403`, máximo 92 días, por defecto la semana actual.
+
+### Response `200 OK` (`data`)
+
+```json
+{
+  "from": "2026-12-01",
+  "to": "2026-12-31",
+  "arrivals": [
+    { "date": "2026-12-01", "routeCode": "Rto 2",  "branchName": "Ciudadela", "arrivedAt": "17:42:10" },
+    { "date": "2026-12-01", "routeCode": "Rto 10", "branchName": "Ciudadela", "arrivedAt": "19:20:03" },
+    { "date": "2026-12-02", "routeCode": "Rto 2",  "branchName": "Ciudadela", "arrivedAt": "18:01:55" }
+  ]
+}
+```
+
+| Campo        | Qué es                                                                              |
+|--------------|-------------------------------------------------------------------------------------|
+| `date`       | Fecha de control de la entrada (`yyyy-MM-dd`)                                       |
+| `routeCode`  | Código actual del reparto                                                           |
+| `branchName` | Sucursal del control                                                                |
+| `arrivedAt`  | Hora de creación del control (`HH:mm:ss`, hora de Argentina); no es la hora del portón |
+
+- **Orden**: por fecha, después por reparto y después por hora. Los repartos van por el número de su
+  código (`Rto 2` antes que `Rto 10`); los que no tienen número van al final, alfabéticamente.
+- Sin llegadas, `arrivals` viene vacío.
+- Si una entrada se cargó un día posterior a su fecha de control, figura en su fecha de control con la
+  hora en que se cargó.
+
+## 6. Carga vs descarga
+
+```
+GET /performance/load-balance?from=2026-12-01&to=2026-12-31&branchId=...
+```
+
+Por reparto, día y producto: cuánto se cargó y cuánto volvió lleno (sin vender), para ver qué repartos
+llevan de más y cuánto. Mismas reglas de acceso y de rango que el punto anterior. Spec 010.
+
+### Reglas
+
+- Solo entran los viajes (reparto + fecha de control) que tienen **las dos cosas**: una SALIDA no
+  cancelada y una ENTRADA no cancelada con la misma fecha de control. Si falta una, el viaje no aparece.
+- `loaded` = `totalQuantity` del producto en la salida. `returnedFull` = `fullQuantity` del producto en
+  la entrada. Los recambios y los vacíos no entran.
+- Un producto que está en un solo control viene con `0` del otro lado. Una entrada con todo en cero
+  ("Vino sin carga"; o sin ningún ítem) cuenta: el viaje aparece con `returnedFull: 0`.
+- No entran los productos marcados con `fullEqualsTotal` (pallets, racks, carros, cajones): son equipo,
+  no carga.
+- No vienen las filas con `loaded = 0` y `returnedFull = 0`.
+- Las cantidades están en las unidades que guarda el control (no se convierten a bultos).
+
+### Response `200 OK` (`data`)
+
+```json
+{
+  "from": "2026-12-01",
+  "to": "2026-12-31",
+  "rows": [
+    { "date": "2026-12-01", "routeCode": "Rto 2", "branchName": "Ciudadela",
+      "productCode": "B20", "productName": "Bidón 20 L", "loaded": 120, "returnedFull": 18 },
+    { "date": "2026-12-01", "routeCode": "Rto 2", "branchName": "Ciudadela",
+      "productCode": "SOD", "productName": "Soda", "loaded": 60, "returnedFull": 0 }
+  ]
+}
+```
+
+- **Orden**: por fecha, por reparto (mismo criterio numérico que las llegadas) y por producto (su
+  `displayOrder` y después el nombre).
+- Sin datos, `rows` viene vacío.
