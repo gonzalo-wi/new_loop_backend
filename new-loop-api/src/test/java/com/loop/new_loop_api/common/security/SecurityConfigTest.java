@@ -302,7 +302,9 @@ class SecurityConfigTest {
         var from = java.time.LocalDate.of(2026, 12, 1);
         var to   = java.time.LocalDate.of(2026, 12, 31);
         when(analyticsExportService.getLoadBalance(from, to, null)).thenReturn(new LoadBalanceResponse(from, to,
-                List.of(new LoadBalanceResponse.Row(from, "Rto 2", "Ciudadela", "B20", "Bidon 20 L", 100, 12))));
+                List.of(new LoadBalanceResponse.Row(from, "Rto 2", "Ciudadela", "B20", "Bidon 20 L", 100, 12,
+                        3, com.loop.new_loop_api.products.entity.ProductType.DESCARTABLE, true,
+                        "Ana", null, true, null))));
 
         mockMvc.perform(get("/performance/load-balance").param("from", "2026-12-01").param("to", "2026-12-31")
                         .header("Authorization", "Bearer " + tokenFor("boss", Role.ADMIN)))
@@ -315,7 +317,14 @@ class SecurityConfigTest {
                 .andExpect(jsonPath("$.data.rows[0].productCode").value("B20"))
                 .andExpect(jsonPath("$.data.rows[0].productName").value("Bidon 20 L"))
                 .andExpect(jsonPath("$.data.rows[0].loaded").value(100))
-                .andExpect(jsonPath("$.data.rows[0].returnedFull").value(12));
+                .andExpect(jsonPath("$.data.rows[0].returnedFull").value(12))
+                .andExpect(jsonPath("$.data.rows[0].productOrder").value(3))
+                .andExpect(jsonPath("$.data.rows[0].productType").value("DESCARTABLE"))
+                .andExpect(jsonPath("$.data.rows[0].alwaysReturns").value(true))
+                .andExpect(jsonPath("$.data.rows[0].exitControllerName").value("Ana"))
+                .andExpect(jsonPath("$.data.rows[0].entryControllerName").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.data.rows[0].exitTruckOrdered").value(true))
+                .andExpect(jsonPath("$.data.rows[0].entryTruckOrdered").value(org.hamcrest.Matchers.nullValue()));
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.loop.new_loop_api.performance.service;
 import com.loop.new_loop_api.common.exception.ForbiddenException;
 import com.loop.new_loop_api.common.security.AuthenticatedUser;
 import com.loop.new_loop_api.common.security.CurrentUserProvider;
+import com.loop.new_loop_api.performance.domain.AlwaysReturnCodes;
 import com.loop.new_loop_api.performance.domain.LoadBalanceCalculator.ControlLine;
 import com.loop.new_loop_api.performance.domain.LoadBalanceCalculator.Product;
 import com.loop.new_loop_api.performance.domain.MetricsRange;
@@ -10,6 +11,7 @@ import com.loop.new_loop_api.performance.domain.MetricsScope;
 import com.loop.new_loop_api.performance.domain.RouteArrivalsExport.ArrivalRow;
 import com.loop.new_loop_api.performance.exception.InvalidMetricsRangeException;
 import com.loop.new_loop_api.performance.repository.AnalyticsExportRepository;
+import com.loop.new_loop_api.products.entity.ProductType;
 import com.loop.new_loop_api.stockcontrols.entity.ControlType;
 import com.loop.new_loop_api.users.entity.Role;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,7 +54,8 @@ class AnalyticsExportServiceImplTest {
     void setUp() {
         // 22:00 in Argentina is already the next day in UTC: the default week must follow the clock's zone.
         var clock = Clock.fixed(TODAY.atTime(22, 0).atZone(ARGENTINA).toInstant(), ARGENTINA);
-        service = new AnalyticsExportServiceImpl(repository, currentUserProvider, clock);
+        service = new AnalyticsExportServiceImpl(repository, currentUserProvider, clock,
+                AlwaysReturnCodes.parse(AlwaysReturnCodes.DEFAULT));
     }
 
     // ---------- arrivals ----------
@@ -155,10 +158,10 @@ class AnalyticsExportServiceImplTest {
     void shouldReturnTheLoadBalanceOfCompleteTripsForAnAdmin() {
         actingAs(Role.ADMIN, null);
         var route   = UUID.randomUUID();
-        var product = new Product(UUID.randomUUID(), "B20", "Bidón 20 L", 1, false);
+        var product = new Product(UUID.randomUUID(), "B20", "Bidón 20 L", 1, false, ProductType.RETORNABLE);
         when(repository.findControlLines(any(), any())).thenReturn(List.of(
-                new ControlLine(ControlType.EXIT, "Norte", route, "Rto 1", DEC_1, product, 100, 0),
-                new ControlLine(ControlType.ENTRY, "Norte", route, "Rto 1", DEC_1, product, 110, 12)));
+                new ControlLine(ControlType.EXIT, "Norte", route, "Rto 1", DEC_1, product, 100, 0, "Ana", true),
+                new ControlLine(ControlType.ENTRY, "Norte", route, "Rto 1", DEC_1, product, 110, 12, "Beto", false)));
 
         var result = service.getLoadBalance(DEC_1, DEC_31, null);
 
@@ -173,6 +176,47 @@ class AnalyticsExportServiceImplTest {
         assertThat(result.rows()).singleElement().satisfies(row -> {
             assertThat(row.loaded()).isEqualTo(100);
             assertThat(row.returnedFull()).isEqualTo(12);
+            assertThat(row.productOrder()).isEqualTo(1);
+            assertThat(row.productType()).isEqualTo(ProductType.RETORNABLE);
+            assertThat(row.alwaysReturns()).isFalse();
+            assertThat(row.exitControllerName()).isEqualTo("Ana");
+            assertThat(row.entryControllerName()).isEqualTo("Beto");
+            assertThat(row.exitTruckOrdered()).isTrue();
+            assertThat(row.entryTruckOrdered()).isFalse();
+        });
+    }
+
+    @Test
+    void shouldFlagTheConfiguredAlwaysReturningProductsInTheLoadBalance() {
+        actingAs(Role.ADMIN, null);
+        var route = UUID.randomUUID();
+        var crate = new Product(UUID.randomUUID(), "c", "Canasta de soda", 4, false, ProductType.RETORNABLE);
+        when(repository.findControlLines(any(), any())).thenReturn(List.of(
+                new ControlLine(ControlType.EXIT, "Norte", route, "Rto 1", DEC_1, crate, 20, 0, null, true),
+                new ControlLine(ControlType.ENTRY, "Norte", route, "Rto 1", DEC_1, crate, 20, 20, null, true)));
+
+        var result = service.getLoadBalance(DEC_1, DEC_31, null);
+
+        assertThat(result.rows()).singleElement().satisfies(row -> {
+            assertThat(row.alwaysReturns()).isTrue();
+            assertThat(row.exitControllerName()).isNull();
+        });
+    }
+
+    @Test
+    void shouldReturnEquipmentProductsFlaggedAsAlwaysReturning() {
+        actingAs(Role.ADMIN, null);
+        var route  = UUID.randomUUID();
+        var pallet = new Product(UUID.randomUUID(), "XX", "Equipo", 9, true, ProductType.RETORNABLE);
+        when(repository.findControlLines(any(), any())).thenReturn(List.of(
+                new ControlLine(ControlType.EXIT, "Norte", route, "Rto 1", DEC_1, pallet, 4, 0, "Ana", true),
+                new ControlLine(ControlType.ENTRY, "Norte", route, "Rto 1", DEC_1, pallet, 4, 4, "Beto", true)));
+
+        var result = service.getLoadBalance(DEC_1, DEC_31, null);
+
+        assertThat(result.rows()).singleElement().satisfies(row -> {
+            assertThat(row.loaded()).isEqualTo(4);
+            assertThat(row.alwaysReturns()).isTrue();
         });
     }
 
