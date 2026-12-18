@@ -339,10 +339,30 @@ llevan de más y cuánto. Mismas reglas de acceso y de rango que el punto anteri
   la entrada. Los recambios y los vacíos no entran.
 - Un producto que está en un solo control viene con `0` del otro lado. Una entrada con todo en cero
   ("Vino sin carga"; o sin ningún ítem) cuenta: el viaje aparece con `returnedFull: 0`.
-- No entran los productos marcados con `fullEqualsTotal` (pallets, racks, carros, cajones): son equipo,
-  no carga.
+- Los productos marcados con `fullEqualsTotal` (pallets, racks, carros, cajones) **entran** como cualquier
+  otro producto, pero siempre con `alwaysReturns: true` (desde 2026-12-18; antes se omitían).
 - No vienen las filas con `loaded = 0` y `returnedFull = 0`.
 - Las cantidades están en las unidades que guarda el control (no se convierten a bultos).
+
+### Cambio 2026-12-18: datos extra por producto y por viaje
+
+Pedido del cliente (IVESS): ver las cantidades por producto como las muestra la app, quién controló, si se
+pidió camión, los productos descartables, y no contar los productos que siempre vuelven. Es aditivo: los
+campos de antes no cambian.
+
+- `productOrder`: orden del producto en la app (`displayOrder`). `productType`: `RETORNABLE` o `DESCARTABLE`
+  (los descartables vienen como cualquier otro producto).
+- `alwaysReturns`: `true` si el producto es equipo (`fullEqualsTotal`) o su código está en la lista de productos que salen y vuelven
+  (cajones, canastas, pallets, racks, carros). Esas filas **no se sacan**: vienen marcadas y el cliente decide
+  si las cuenta (su balance siempre da 100 %). La lista es la propiedad
+  `loop.analytics.load-balance.always-return-codes` (por defecto `3,C,N1,N,ZC,ZR,PM`; se ignoran espacios y
+  mayúsculas; cambiarla requiere reiniciar). No es una columna de producto a propósito: no hay migración.
+- `exitControllerName` / `entryControllerName`: nombre del usuario que hizo el control de SALIDA / ENTRADA del
+  viaje; `null` si ese control no tiene controlador registrado.
+- `exitTruckOrdered` / `entryTruckOrdered`: si el camión estaba pedido en el control de SALIDA / ENTRADA;
+  `null` si ese control no existe (como solo entran viajes completos, hoy siempre vienen con valor).
+- **Orden de despliegue:** el panel actual suma todas las filas; desplegar primero el panel nuevo (funciona con el backend viejo) o los dos juntos, nunca el backend solo.
+- Los cuatro campos del viaje se repiten en todas las filas de productos del mismo viaje.
 
 ### Response `200 OK` (`data`)
 
@@ -352,9 +372,15 @@ llevan de más y cuánto. Mismas reglas de acceso y de rango que el punto anteri
   "to": "2026-12-31",
   "rows": [
     { "date": "2026-12-01", "routeCode": "Rto 2", "branchName": "Ciudadela",
-      "productCode": "B20", "productName": "Bidón 20 L", "loaded": 120, "returnedFull": 18 },
+      "productCode": "B20", "productName": "Bidón 20 L", "loaded": 120, "returnedFull": 18,
+      "productOrder": 1, "productType": "RETORNABLE", "alwaysReturns": false,
+      "exitControllerName": "Ana Pérez", "entryControllerName": "Beto Gómez",
+      "exitTruckOrdered": true, "entryTruckOrdered": true },
     { "date": "2026-12-01", "routeCode": "Rto 2", "branchName": "Ciudadela",
-      "productCode": "SOD", "productName": "Soda", "loaded": 60, "returnedFull": 0 }
+      "productCode": "C", "productName": "Canasta de soda", "loaded": 60, "returnedFull": 60,
+      "productOrder": 7, "productType": "RETORNABLE", "alwaysReturns": true,
+      "exitControllerName": "Ana Pérez", "entryControllerName": "Beto Gómez",
+      "exitTruckOrdered": true, "entryTruckOrdered": true }
   ]
 }
 ```
