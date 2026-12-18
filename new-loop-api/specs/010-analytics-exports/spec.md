@@ -39,7 +39,7 @@ The web panel builds the export files itself. This spec only covers the data the
 - **Loaded**: units of a product in the trip's EXIT control (its total quantity).
 - **Returned full**: full units of a product in the trip's ENTRY control (its full quantity).
 - **Equipment product**: a product marked "full equals total" (pallets, racks, carts, crates). It is not
-  load.
+  load; since the 2026-12-18 change it is returned flagged `alwaysReturns`, not dropped (FR-6 amended).
 - **Route order**: routes ordered by the number in their code, ascending (2 before 10); routes whose code
   has no number come after, alphabetically.
 - **Range**: same rules as spec 006: missing ends default to the current week (Monday to Sunday); at most
@@ -80,8 +80,50 @@ The web panel builds the export files itself. This spec only covers the data the
   request with a clear message (400).
 - FR-15: THE SYSTEM SHALL keep both exports closed to the read-only roles (VISUALIZADOR, CLARKISTA).
 
+### Change 2026-12-18 — load balance per product like the app
+Request from the client (IVESS, Trello "Analiticas Loop"): the load balance export must show quantities per
+product as the Loop app shows them, who controlled, whether the truck was ordered, the disposable products,
+and must not count the products that always come back (3 Cajón de soda, C Canasta de soda, N1 Cajón de soda
+0.6L, N Cajón de agua 0.5L, ZC Carro, ZR Rack, PM Pallet de madera: they leave and come back, so their
+balance is always 100 %). Additive, with one exception: FR-4 to FR-10 keep their meaning except FR-6 (equipment rows are now returned,
+flagged `alwaysReturns`); the existing fields keep their names, order and scope; the arrivals export is untouched.
+
+- FR-16: THE SYSTEM SHALL add to each load balance row `productOrder`, the product's display order, so the
+  client can sort products as the app does.
+- FR-17: THE SYSTEM SHALL add to each load balance row `productType` (`RETORNABLE` or `DESCARTABLE`).
+- FR-18: THE SYSTEM SHALL add to each load balance row `alwaysReturns` = true WHEN the product code is in the
+  configured list of always-returning products (property `loop.analytics.load-balance.always-return-codes`,
+  default `3,C,N1,N,ZC,ZR,PM`; entries trimmed, matched ignoring case; empty or blank entries ignored), false
+  otherwise. THE SYSTEM SHALL still return those rows (the client filters them); it never hides them.
+- FR-19: THE SYSTEM SHALL add to each row `exitControllerName` and `entryControllerName`: the name of the user
+  who made the trip's EXIT / ENTRY control, or null WHEN that control has no controller recorded or does not
+  exist.
+- FR-20: THE SYSTEM SHALL add to each row `exitTruckOrdered` and `entryTruckOrdered`: the `truckOrdered` flag of
+  the trip's EXIT / ENTRY control, or null WHEN that control does not exist.
+- FR-21: THE SYSTEM SHALL repeat the trip-level fields of FR-19 and FR-20 on every product row of the same trip.
+- FR-22: THE SYSTEM SHALL return DESCARTABLE products like any other product (loaded and returned full, same
+  rules FR-6 and FR-7); the type does not filter anything.
+- FR-6 (amended 2026-12-18): THE SYSTEM SHALL NO LONGER leave equipment products out; THE SYSTEM SHALL return
+  them like any other product (same FR-7 rule) with `alwaysReturns` = true. Why: the client wants every product
+  with its quantities in the per-trip export; the panel already ignores `alwaysReturns` rows in its counts, so
+  the figures do not change for the new panel (the old panel sums every row, see Rollout), and the filter would have hidden quantities the client asked to see.
+- FR-18 (amended 2026-12-18): `alwaysReturns` is true WHEN the code is in the configured list OR the product is
+  equipment (`fullEqualsTotal`), false otherwise.
+- FR-23: THE SYSTEM SHALL keep the rule that a product appears only when loaded > 0 or returned full > 0;
+  always-returning products follow it too (they appear with `alwaysReturns = true`).
+
+Notes: only complete trips are returned (FR-5), so both controls exist and `exitTruckOrdered` /
+`entryTruckOrdered` are never null in practice; they are typed nullable to keep the contract stable if FR-5
+ever changes. If a trip holds duplicated live controls (A-4) the trip-level fields come from the first one read.
+The always-returning list is a property and not a product column on purpose: a column needs a Flyway
+migration, and no schema change is made without the owner's approval. Equipment products (`fullEqualsTotal`,
+today 3, ZC, ZR, PM) used to be dropped by FR-6; they are now returned and flagged by the `fullEqualsTotal`
+rule, and the list also covers C, N1 and N, which are not equipment for the app. The flag therefore stays right
+even if the property is emptied.
+
 ## Non-functional requirements
-- NFR-1: Both exports SHALL be read-only: no new stored data, no schema change, no new dependency.
+- NFR-1: Both exports SHALL be read-only: no new stored data, no schema change, no new dependency (the 2026-12-18
+  change included: no migration).
 - NFR-2: Dates and times SHALL be read as stored (Argentina time); no conversion through the JVM or
   database default zone.
 - NFR-3: A 31-day range for all branches SHALL answer in under 5 seconds on the production data
@@ -128,3 +170,21 @@ None blocks the plan. These defaults were taken without asking (owner's instruct
 - A-8. The same 92-day limit and current-week default as spec 006 apply; a calendar month always fits.
 - A-9. No pagination: a month of all branches is returned in one answer (the panel needs every row to
   build the file).
+
+### Added by the 2026-12-18 change
+Defaults decided by Claude, pending owner confirmation:
+- A-10. The always-returning products are the seven codes the client named (`3,C,N1,N,ZC,ZR,PM`), kept in a
+  property with that default. Changing the list needs a restart, not a release. Not a column (see above).
+- A-11. They are flagged (`alwaysReturns`), not removed: the client decides what to do with the flag, and
+  nobody loses data. If the owner prefers them dropped server-side, it is a one-line filter.
+- A-12. "Who controlled" is the `name` of the user in the control's `controller_id` (the display name used for
+  users elsewhere); null when the control has no controller or the user no longer exists.
+- A-13. `productOrder` is the product's `displayOrder` as stored (the app's order); the response order stays
+  FR-9.
+- A-14. DESCARTABLE products need no special handling: nothing filtered them out, and FR-22 pins it.
+- A-15. Equipment is returned with `alwaysReturns = true` even if its code is not in the list (FR-6 amended).
+
+### Rollout (2026-12-18 change)
+The production panel sums every row of the load balance. This backend alone would add the equipment rows
+(3, ZC, ZR, PM) to its figures and inflate them. Deploy the new panel first (it works with the old backend, which
+sends no `alwaysReturns`) or both together; never the backend alone.
