@@ -28,3 +28,18 @@ Status: approved (owner, 2026-12-11; delegated, see spec)
   - Done when: the lines query joins only useful items (EXIT total > 0, ENTRY full > 0) and still keeps the
     control row; repository, calculator and service tests cover it; wording ("Vino sin carga" = all-zero ENTRY)
     fixed in spec, `docs/PERFORMANCE.md` and `MEMORY.md`; `./mvnw test` is green.
+
+## Change 2026-12-18 — load balance per product like the app
+
+- [x] **T10. Always-return codes.** FR-18
+  - Done when: `AlwaysReturnCodesTest` (trim, case, blanks, default) and `LoadBalanceConfigTest` (default and
+    property override) are green.
+- [x] **T11. Calculator and DTO with the new fields.** FR-16, FR-17, FR-19 to FR-23
+  - Done when: `LoadBalanceCalculatorTest` covers the new fields, nulls, trip-level repetition, the flag and
+    descartables; green.
+- [x] **T12. Query, service and JSON.** FR-16 to FR-21
+  - Done when: the lines query selects the controller name, truckOrdered and product type;
+    `AnalyticsExportServiceImplTest`, `SecurityConfigTest` (JSON names) and `AnalyticsExportRepositoryTest`
+    (Postgres only, skipped without `LOOP_TEST_DB_URL`) cover them.
+- [x] **T13. Docs and full suite.** NFR-1
+  - Done when: `docs/PERFORMANCE.md`, `API.md`, `CHANGELOG.md`, `MEMORY.md` are updated and `./mvnw test` is green.

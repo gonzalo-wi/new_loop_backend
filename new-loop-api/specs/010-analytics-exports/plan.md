@@ -122,3 +122,37 @@ FR-1 to FR-3: arrivals query + `RouteArrivalsExport` + `RouteCodeOrder`. FR-4 to
 `LoadBalanceCalculator` + `RouteCodeOrder`. FR-11 to FR-14: `AnalyticsExportServiceImpl` (`MetricsScope`,
 `MetricsRange`) + security chain. FR-15: `ReadOnlyRoleAccessPolicy` allowlist (unchanged) + tests. NFR-1: no
 migration, no `pom.xml` change. NFR-2: timestamps read as stored. NFR-3: measured after deploy.
+
+## Change 2026-12-18 — load balance per product like the app
+Spec: FR-16 to FR-23. Additive, no schema change, no migration, no new dependency.
+
+Contract: each `rows[]` item keeps its seven fields and gains, in this order: `productOrder` (int),
+`productType` (`RETORNABLE` | `DESCARTABLE`), `alwaysReturns` (boolean), `exitControllerName`,
+`entryControllerName` (string | null), `exitTruckOrdered`, `entryTruckOrdered` (boolean | null).
+
+Changes:
+- `performance/domain/AlwaysReturnCodes.java` (new, pure): immutable set of codes; `parse(String csv)` trims,
+  upper-cases, drops blanks; `contains(code)` ignores case and surrounding whitespace; `DEFAULT` = `3,C,N1,N,ZC,ZR,PM`.
+- `performance/config/LoadBalanceConfig.java` (new): `@Bean AlwaysReturnCodes` from
+  `@Value("${loop.analytics.load-balance.always-return-codes:<DEFAULT>}")`. Keeps Spring out of the domain.
+  Discarded: `@ConfigurationProperties` (needs scanning enabled for one string) and a DB column (migration).
+- `LoadBalanceCalculator`: `Product` gains `type` (`ProductType`); `ControlLine` gains `controllerName` and
+  `truckOrdered`; `calculate(from, to, lines, alwaysReturn)`; `Trip` keeps the first controller name and truckOrdered
+  per side (null when no control on that side).
+- `LoadBalanceResponse.Row`: the new fields.
+- `AnalyticsExportRepository`: the lines query LEFT JOINs `users u ON u.id = sc.controller_id` and selects
+  `u.name`, `sc.truck_ordered`, `p.type`. The item filter is unchanged, so DESCARTABLE products come through.
+- `AnalyticsExportServiceImpl`: gets `AlwaysReturnCodes` by constructor and passes it on.
+
+Tests (first): `AlwaysReturnCodesTest`; `LoadBalanceCalculatorTest` (new fields, nulls, trip-level repetition,
+always-return flag, descartable kept); `AnalyticsExportServiceImplTest` (mapping through the service);
+`LoadBalanceConfigTest` (`ApplicationContextRunner`: default and override); `SecurityConfigTest` (JSON names);
+`AnalyticsExportRepositoryTest` (new columns, Postgres only).
+Docs: `docs/PERFORMANCE.md` section 6, `API.md`, `CHANGELOG.md`, `MEMORY.md`.
+
+Amendment (FR-6 / FR-18): `LoadBalanceCalculator` no longer filters `fullEqualsTotal` products out, and sets
+`alwaysReturns = codes.contains(code) || product.fullEqualsTotal()`. SQL unchanged (the item filter never looked
+at the flag). Tests: calculator, service and repository updated.
+Stable order: the lines query adds `ORDER BY sc.created_at, sc.id` (not a presentation order) so the trip's first
+EXIT / ENTRY control, source of the controller and truck flag, is repeatable. The property is listed commented out
+in `application.properties` with its default.

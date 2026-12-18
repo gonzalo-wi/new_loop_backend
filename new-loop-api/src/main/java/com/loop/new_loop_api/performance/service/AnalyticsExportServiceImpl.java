@@ -1,6 +1,7 @@
 package com.loop.new_loop_api.performance.service;
 
 import com.loop.new_loop_api.common.security.CurrentUserProvider;
+import com.loop.new_loop_api.performance.domain.AlwaysReturnCodes;
 import com.loop.new_loop_api.performance.domain.LoadBalanceCalculator;
 import com.loop.new_loop_api.performance.domain.MetricsRange;
 import com.loop.new_loop_api.performance.domain.MetricsScope;
@@ -25,6 +26,7 @@ public class AnalyticsExportServiceImpl implements AnalyticsExportService {
     private final AnalyticsExportRepository repository;
     private final CurrentUserProvider       currentUserProvider;
     private final Clock                     clock;
+    private final AlwaysReturnCodes         alwaysReturnCodes;
 
     @Override
     @Transactional(readOnly = true)
@@ -39,7 +41,8 @@ public class AnalyticsExportServiceImpl implements AnalyticsExportService {
     public LoadBalanceResponse getLoadBalance(LocalDate from, LocalDate to, UUID branchId) {
         var scope = scope(branchId);
         var range = MetricsRange.of(from, to, clock);
-        return LoadBalanceCalculator.calculate(range.from(), range.to(), repository.findControlLines(scope, range));
+        return LoadBalanceCalculator.calculate(range.from(), range.to(), repository.findControlLines(scope, range),
+                alwaysReturnCodes);
     }
 
     private MetricsScope scope(UUID branchId) {

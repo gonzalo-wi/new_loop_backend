@@ -168,3 +168,12 @@
 - `AnalyticsExportRepositoryTest` has not run against Postgres yet: it needs `LOOP_TEST_DB_URL` on the local
   database.
 - Security: no config change. `/performance/**` falls to the read-only allowlist rule, pinned by tests.
+- Change 2026-12-18 (client IVESS, Trello "Analiticas Loop"; branch `feat/load-balance-per-product`): each load
+  balance row also has `productOrder`, `productType`, `alwaysReturns`, `exitControllerName`, `entryControllerName`,
+  `exitTruckOrdered`, `entryTruckOrdered`. `alwaysReturns` comes from the property
+  `loop.analytics.load-balance.always-return-codes` (default `3,C,N1,N,ZC,ZR,PM`, pure type `AlwaysReturnCodes`
+  bound in `LoadBalanceConfig`); those rows are flagged, not removed. No migration (no column on purpose);
+  `fullEqualsTotal` products are no longer dropped (FR-6 amended): they come back with `alwaysReturns = true`. Defaults pending owner confirmation: spec 010 A-10 to A-15. The new SQL
+  columns (users join, truck_ordered, product type) are not verified against Postgres.
+- ROLLOUT 2026-12-18: the production panel sums every row, so deploy the panel first (works with the old backend)
+  or both together; never this backend alone (equipment rows would inflate its figures).
