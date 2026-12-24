@@ -40,6 +40,8 @@ GET /stock-controls/pending-arrivals?branchId=uuid-de-la-sucursal
 GET /stock-controls/pending-arrivals?date=2026-06-29&branchId=uuid-de-la-sucursal
 ```
 
+> La lista `pendingRoutes` viene ordenada por nombre de sucursal y, dentro de cada una, por número de reparto (`Rto 2` antes que `Rto 10`); los códigos sin número van al final, en orden alfabético.
+
 > Si se manda `branchId`, los contadores (`totalExpected`, `arrived`, `pending`) y la lista quedan acotados a esa sucursal.
 
 ---

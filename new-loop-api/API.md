@@ -185,7 +185,7 @@ Crea un nuevo control (de salida o de entrada).
 
 ### GET /stock-controls
 
-Lista controles paginados, ordenados por fecha de creación descendente. Permite filtrar por tipo.
+Lista controles paginados, ordenados por fecha de creación descendente (o por reparto con `order=ROUTE`). Permite filtrar por tipo.
 
 Todos los filtros son opcionales y combinables entre sí.
 
@@ -200,6 +200,7 @@ GET /stock-controls?createdFrom=2026-06-15&createdTo=2026-06-15 → cargados ese
 GET /stock-controls?routeId=661f9500-...                  → por reparto
 GET /stock-controls?controllerId=772a0600-...             → por controlador
 GET /stock-controls?type=EXIT&from=2026-06-01&routeId=... → combinados
+GET /stock-controls?type=EXIT&createdFrom=2026-06-15&createdTo=2026-06-15&order=ROUTE → por reparto
 ```
 
 **Query params:**
@@ -213,9 +214,16 @@ GET /stock-controls?type=EXIT&from=2026-06-01&routeId=... → combinados
 | `to`           | date   | `YYYY-MM-DD` | Fecha de control hasta (inclusive). |
 | `createdFrom`  | date   | `YYYY-MM-DD` | Fecha de creación desde (inclusive, desde las 00:00). |
 | `createdTo`    | date   | `YYYY-MM-DD` | Fecha de creación hasta (inclusive, todo el día). |
+| `order`        | string | `CREATED`, `ROUTE` | Orden de la lista. Default `CREATED`. Ver abajo. |
 | `page`         | int    | —            | Página (base 0). Default: `0`. |
 | `size`         | int    | —            | Resultados por página. Default: `20`. |
 | `sort`         | string | —            | Campo y dirección. Ej: `controlDate,desc`. |
+
+**Orden (`order`):**
+
+- `CREATED` (default, también si se omite): respeta `sort`; sin `sort`, los más nuevos primero.
+- `ROUTE`: por número de reparto (primero los códigos más cortos, así `Rto 2` va antes que `Rto 10`; si hay formatos mezclados, `2` < `10` < `Rto 2`), y dentro del mismo reparto los más nuevos primero. Se ignora `sort`; los filtros, `page`, `size` y los totales funcionan igual.
+- Cualquier otro valor (incluido `route` en minúsculas) → `400` `"Invalid value for parameter 'order'"`.
 
 **Respuesta 200:**
 
