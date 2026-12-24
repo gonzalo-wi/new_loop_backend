@@ -177,3 +177,17 @@
   columns (users join, truck_ordered, product type) are not verified against Postgres.
 - ROLLOUT 2026-12-18: the production panel sums every row, so deploy the panel first (works with the old backend)
   or both together; never this backend alone (equipment rows would inflate its figures).
+
+## Spec 011 — Route order in pending arrivals and control lists (2026-12-24)
+- Status: approved (trimmed version, approved by the user in chat) and implemented; not committed. Branch
+  `feat/route-order-and-pending-arrivals` (worktree `loop-worktrees/api-analytics`).
+- Pending arrivals: only the order changes (branch name, then `RouteCodeOrder` from spec 010, via
+  `stockcontrols/domain/PendingArrivalOrder`); fixes panel, dashboard and app with no new APK.
+- `GET /stock-controls?order=CREATED|ROUTE` (default CREATED = previous behavior). ROUTE orders in SQL by
+  `length(route.code), route.code, createdAt desc, id` and ignores `sort`; exact for same-format codes ("Rto N").
+  Named CREATED, not ARRIVAL, because the same list serves exits. The panel selector is a separate change.
+- Dropped from the spec: the "ENTRY only closes an EXIT if created after it" rule. The hidden same-day-exit
+  report is being investigated with real data first: by the current code an EXIT loaded on D's morning with
+  controlDate D already shows as pending until an ENTRY dated D exists.
+- Full suite 898 run, 0 failures, 64 skipped. `StockControlRouteOrderRepositoryTest` has not run against
+  PostgreSQL yet (no `LOOP_TEST_DB_URL`).
