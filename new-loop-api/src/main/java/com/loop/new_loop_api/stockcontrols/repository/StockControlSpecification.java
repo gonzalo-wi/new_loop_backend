@@ -30,6 +30,21 @@ public class StockControlSpecification {
         return spec;
     }
 
+    /**
+     * Orders by route code, newest first within a route. Shorter codes go first, so codes of the same
+     * format sort as numbers ("2" before "10"). The id makes pages stable.
+     */
+    public static Specification<StockControl> orderedByRoute() {
+        return (r, q, cb) -> {
+            // The count query of a page must not carry an order by.
+            if (!Long.class.equals(q.getResultType())) {
+                var code = r.get("route").<String>get("code");
+                q.orderBy(cb.asc(cb.length(code)), cb.asc(code), cb.desc(r.get("createdAt")), cb.asc(r.get("id")));
+            }
+            return cb.conjunction();
+        };
+    }
+
     private static Specification<StockControl> hasType(ControlType type) {
         return (r, q, cb) -> cb.equal(r.get("type"), type);
     }

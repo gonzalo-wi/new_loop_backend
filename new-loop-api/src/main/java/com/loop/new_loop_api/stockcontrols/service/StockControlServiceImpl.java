@@ -16,6 +16,7 @@ import com.loop.new_loop_api.products.repository.ProductRepository;
 import com.loop.new_loop_api.routes.entity.Route;
 import com.loop.new_loop_api.routes.exception.RouteNotFoundException;
 import com.loop.new_loop_api.routes.repository.RouteRepository;
+import com.loop.new_loop_api.stockcontrols.domain.PendingArrivalOrder;
 import com.loop.new_loop_api.stockcontrols.dto.ArrivalsSummaryResponse;
 import com.loop.new_loop_api.stockcontrols.dto.CorrectStockControlRequest;
 import com.loop.new_loop_api.stockcontrols.dto.CreateStockControlItemRequest;
@@ -27,6 +28,7 @@ import com.loop.new_loop_api.stockcontrols.entity.ControlStatus;
 import com.loop.new_loop_api.stockcontrols.entity.ControlType;
 import com.loop.new_loop_api.stockcontrols.entity.StockControl;
 import com.loop.new_loop_api.stockcontrols.entity.StockControlItem;
+import com.loop.new_loop_api.stockcontrols.entity.StockControlListOrder;
 import com.loop.new_loop_api.stockcontrols.event.StockControlCorrectedEvent;
 import com.loop.new_loop_api.stockcontrols.event.StockControlReadyForAguasEvent;
 import com.loop.new_loop_api.stockcontrols.exception.ControlEditNotAllowedException;
@@ -50,6 +52,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -65,6 +68,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import static com.loop.new_loop_api.stockcontrols.repository.StockControlSpecification.orderedByRoute;
 import static com.loop.new_loop_api.stockcontrols.repository.StockControlSpecification.withFilters;
 
 @Service
@@ -133,12 +137,23 @@ public class StockControlServiceImpl implements StockControlService {
     @Transactional(readOnly = true)
     public Page<StockControlResponse> getAllControls(
             ControlType type, ControlStatus status, UUID routeId, UUID controllerId, UUID branchId,
-            LocalDate from, LocalDate to, LocalDate createdFrom, LocalDate createdTo, Pageable pageable) {
+            LocalDate from, LocalDate to, LocalDate createdFrom, LocalDate createdTo,
+            StockControlListOrder order, Pageable pageable) {
         var scopedBranchId     = scopeBranchId(branchId);
         var scopedControllerId = scopeControllerId(controllerId);
-        return stockControlRepository
-                .findAll(withFilters(type, status, routeId, scopedControllerId, scopedBranchId, from, to, createdFrom, createdTo), pageable)
-                .map(stockControlMapper::toResponse);
+        var filters = withFilters(type, status, routeId, scopedControllerId, scopedBranchId, from, to, createdFrom, createdTo);
+        if (order == StockControlListOrder.ROUTE) {
+            filters  = filters.and(orderedByRoute());
+            pageable = withoutSort(pageable);
+        }
+        return stockControlRepository.findAll(filters, pageable).map(stockControlMapper::toResponse);
+    }
+
+    /** A client sort would replace the route order set by the specification. */
+    private Pageable withoutSort(Pageable pageable) {
+        return pageable.isPaged()
+                ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize())
+                : Pageable.unpaged();
     }
 
 
@@ -250,6 +265,7 @@ public class StockControlServiceImpl implements StockControlService {
         var arrivedRouteIds = stockControlRepository.findRouteIdsForDate(ControlType.ENTRY, targetDate, ControlStatus.CANCELLED);
         var pending         = exits.stream()
                 .filter(exit -> !arrivedRouteIds.contains(exit.getRoute().getId()))
+                .sorted(PendingArrivalOrder.COMPARATOR)
                 .map(stockControlMapper::toPendingArrival)
                 .toList();
         return ArrivalsSummaryResponse.builder()

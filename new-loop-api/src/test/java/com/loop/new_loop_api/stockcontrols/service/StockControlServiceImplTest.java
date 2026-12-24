@@ -13,6 +13,7 @@ import com.loop.new_loop_api.routes.repository.RouteRepository;
 import com.loop.new_loop_api.stockcontrols.dto.CorrectStockControlRequest;
 import com.loop.new_loop_api.stockcontrols.dto.CreateStockControlRequest;
 import com.loop.new_loop_api.stockcontrols.dto.CreateStockControlItemRequest;
+import com.loop.new_loop_api.stockcontrols.dto.PendingArrivalResponse;
 import com.loop.new_loop_api.stockcontrols.dto.RejectStockControlRequest;
 import com.loop.new_loop_api.stockcontrols.dto.StockControlResponse;
 import com.loop.new_loop_api.stockcontrols.dto.UpdateStockControlRequest;
@@ -20,6 +21,7 @@ import com.loop.new_loop_api.stockcontrols.entity.ControlStatus;
 import com.loop.new_loop_api.stockcontrols.entity.ControlType;
 import com.loop.new_loop_api.stockcontrols.entity.StockControl;
 import com.loop.new_loop_api.stockcontrols.entity.StockControlItem;
+import com.loop.new_loop_api.stockcontrols.entity.StockControlListOrder;
 import com.loop.new_loop_api.stockcontrols.event.StockControlCorrectedEvent;
 import com.loop.new_loop_api.stockcontrols.event.StockControlReadyForAguasEvent;
 import com.loop.new_loop_api.stockcontrols.exception.ControlEditNotAllowedException;
@@ -47,7 +49,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.util.List;
@@ -525,7 +529,7 @@ class StockControlServiceImplTest {
         when(stockControlRepository.findAll(org.mockito.ArgumentMatchers.<Specification<StockControl>>any(), any(Pageable.class))).thenReturn(Page.empty());
 
         try (var specs = mockStatic(StockControlSpecification.class)) {
-            stockControlService.getAllControls(null, null, null, requested, null, null, null, null, null, Pageable.unpaged());
+            stockControlService.getAllControls(null, null, null, requested, null, null, null, null, null, StockControlListOrder.CREATED, Pageable.unpaged());
 
             specs.verify(() -> StockControlSpecification.withFilters(
                     isNull(), isNull(), isNull(), expected == null ? isNull() : eq(expected),
@@ -541,7 +545,7 @@ class StockControlServiceImplTest {
         when(stockControlRepository.findAll(org.mockito.ArgumentMatchers.<Specification<StockControl>>any(), any(Pageable.class))).thenReturn(Page.empty());
 
         try (var specs = mockStatic(StockControlSpecification.class)) {
-            stockControlService.getAllControls(null, null, null, null, UUID.randomUUID(), null, null, null, null, Pageable.unpaged());
+            stockControlService.getAllControls(null, null, null, null, UUID.randomUUID(), null, null, null, null, StockControlListOrder.CREATED, Pageable.unpaged());
 
             specs.verify(() -> StockControlSpecification.withFilters(
                     isNull(), isNull(), isNull(), isNull(), eq(viewer.branchId()),
@@ -773,6 +777,89 @@ class StockControlServiceImplTest {
                 .hasMessageNotContaining("route 22");
         assertThat(own.getRemitoPrinted()).isNotEqualTo(true);
         verify(stockControlRepository, never()).saveAll(any());
+    }
+
+    // 9. Pending arrivals: by branch and route number; which routes are pending does not change
+    @Test
+    void should_listPendingRoutesInBranchAndRouteOrder() {
+        var date    = java.time.LocalDate.of(2026, 12, 24);
+        var laPlata = pendingExit("La Plata", "Rto 1");
+        var ten     = pendingExit("Ciudadela", "Rto 10");
+        var two     = pendingExit("Ciudadela", "Rto 2");
+        var arrived = pendingExit("Ciudadela", "Rto 1");
+        when(stockControlRepository.findControlsForDate(ControlType.EXIT, date, ControlStatus.CANCELLED, null))
+                .thenReturn(List.of(laPlata, ten, arrived, two));
+        when(stockControlRepository.findRouteIdsForDate(ControlType.ENTRY, date, ControlStatus.CANCELLED))
+                .thenReturn(java.util.Set.of(arrived.getRoute().getId()));
+        when(stockControlMapper.toPendingArrival(any())).thenAnswer(invocation -> {
+            StockControl exit = invocation.getArgument(0);
+            return PendingArrivalResponse.builder().routeCode(exit.getRoute().getCode()).build();
+        });
+
+        var summary = stockControlService.getPendingArrivals(date, null);
+
+        assertThat(summary.getPendingRoutes()).extracting(PendingArrivalResponse::getRouteCode)
+                .containsExactly("Rto 2", "Rto 10", "Rto 1");
+        assertThat(summary.getTotalExpected()).isEqualTo(4);
+        assertThat(summary.getPending()).isEqualTo(3);
+        assertThat(summary.getArrived()).isEqualTo(1);
+    }
+
+    private StockControl pendingExit(String branchName, String routeCode) {
+        return StockControl.builder()
+                .id(UUID.randomUUID())
+                .type(ControlType.EXIT)
+                .branch(Branch.builder().id(UUID.randomUUID()).name(branchName).build())
+                .route(Route.builder().id(UUID.randomUUID()).code(routeCode).build())
+                .build();
+    }
+
+    // 10. Control list order
+    @Test
+    void should_passTheClientPageableUntouched_when_orderIsCreated() {
+        var pageable = PageRequest.of(2, 30, Sort.by("controlDate"));
+
+        assertThat(listedPageable(StockControlListOrder.CREATED, pageable)).isEqualTo(pageable);
+    }
+
+    @Test
+    void should_dropTheClientSortAndKeepPageAndSize_when_orderIsRoute() {
+        var pageable = PageRequest.of(2, 30, Sort.by("createdAt").descending());
+
+        assertThat(listedPageable(StockControlListOrder.ROUTE, pageable)).isEqualTo(PageRequest.of(2, 30));
+    }
+
+    @Test
+    void should_stayUnpaged_when_orderIsRouteAndThereIsNoPaging() {
+        assertThat(listedPageable(StockControlListOrder.ROUTE, Pageable.unpaged(Sort.by("createdAt"))))
+                .isEqualTo(Pageable.unpaged());
+    }
+
+    @ParameterizedTest
+    @EnumSource(StockControlListOrder.class)
+    void should_addTheRouteOrderOnlyWhenAsked(StockControlListOrder order) {
+        try (var specs = mockStatic(StockControlSpecification.class)) {
+            Specification<StockControl> filters = (r, q, cb) -> null;
+            specs.when(() -> StockControlSpecification.withFilters(
+                    any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(filters);
+            specs.when(StockControlSpecification::orderedByRoute).thenReturn(filters);
+
+            listedPageable(order, PageRequest.of(0, 20));
+
+            specs.verify(StockControlSpecification::orderedByRoute,
+                    times(order == StockControlListOrder.ROUTE ? 1 : 0));
+        }
+    }
+
+    private Pageable listedPageable(StockControlListOrder order, Pageable requested) {
+        when(stockControlRepository.findAll(org.mockito.ArgumentMatchers.<Specification<StockControl>>any(), any(Pageable.class)))
+                .thenReturn(Page.empty());
+        var pageable = ArgumentCaptor.forClass(Pageable.class);
+
+        stockControlService.getAllControls(null, null, null, null, null, null, null, null, null, order, requested);
+
+        verify(stockControlRepository).findAll(org.mockito.ArgumentMatchers.<Specification<StockControl>>any(), pageable.capture());
+        return pageable.getValue();
     }
 
     private StockControl exitWithRemito(String routeCode, java.time.LocalDate date) {
