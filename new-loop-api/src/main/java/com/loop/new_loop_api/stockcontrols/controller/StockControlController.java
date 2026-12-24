@@ -11,6 +11,7 @@ import com.loop.new_loop_api.stockcontrols.dto.UpdateStockControlRequest;
 import com.loop.new_loop_api.stockcontrols.service.iService.StockControlService;
 import com.loop.new_loop_api.stockcontrols.entity.ControlStatus;
 import com.loop.new_loop_api.stockcontrols.entity.ControlType;
+import com.loop.new_loop_api.stockcontrols.entity.StockControlListOrder;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -63,8 +64,9 @@ public class StockControlController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate createdFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate createdTo,
+            @RequestParam(defaultValue = "CREATED") StockControlListOrder order,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        var page = stockControlService.getAllControls(type, status, routeId, controllerId, branchId, from, to, createdFrom, createdTo, pageable);
+        var page = stockControlService.getAllControls(type, status, routeId, controllerId, branchId, from, to, createdFrom, createdTo, order, pageable);
         return ResponseEntity.ok(ApiResponse.ok(page, LIST_RETRIEVED_MESSAGE));
     }
 

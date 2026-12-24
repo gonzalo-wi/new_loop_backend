@@ -3,6 +3,8 @@ package com.loop.new_loop_api.stockcontrols.repository;
 import com.loop.new_loop_api.stockcontrols.entity.StockControl;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
@@ -19,6 +21,7 @@ import java.time.LocalDateTime;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -41,6 +44,40 @@ class StockControlSpecificationTest {
         var predicate = mock(Predicate.class);
         when(cb.conjunction()).thenReturn(predicate);
         when(cb.and(any(Predicate.class), any(Predicate.class))).thenReturn(predicate);
+    }
+
+    @Test
+    void shouldOrderByRouteCodeThenNewestThenId() {
+        Path<Object> route = mock();
+        Path<String> code = mock();
+        Path<Object> id = mock();
+        Expression<Integer> codeLength = mock();
+        Order byLength = mock();
+        Order byCode = mock();
+        Order newest = mock();
+        Order byId = mock();
+        when(root.get("route")).thenReturn(route);
+        when(route.<String>get("code")).thenReturn(code);
+        when(root.get("id")).thenReturn(id);
+        when(root.get("createdAt")).thenReturn((Path) createdAt);
+        when(cb.length(code)).thenReturn(codeLength);
+        when(cb.asc(codeLength)).thenReturn(byLength);
+        when(cb.asc(code)).thenReturn(byCode);
+        when(cb.desc(createdAt)).thenReturn(newest);
+        when(cb.asc(id)).thenReturn(byId);
+
+        StockControlSpecification.orderedByRoute().toPredicate(root, query, cb);
+
+        verify(query).orderBy(byLength, byCode, newest, byId);
+    }
+
+    @Test
+    void shouldLeaveTheCountQueryUnordered() {
+        doReturn(Long.class).when(query).getResultType();
+
+        StockControlSpecification.orderedByRoute().toPredicate(root, query, cb);
+
+        verify(query, never()).orderBy(any(Order[].class));
     }
 
     @Test
