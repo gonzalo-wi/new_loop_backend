@@ -129,22 +129,22 @@ implemented, reviewed and merged one repo at a time. Each milestone ends with it
 
 ## M3 — App (`react-nati`)
 
-- [ ] **T18. Types, status labels and products API.** FR-1, FR-8, FR-31
+- [x] **T18. Types, status labels and products API.** FR-1, FR-8, FR-31
   - `business` on `Route`/`Product`/`StockControl`; `getProducts(business)`, `getAllProducts()`;
     `controlStatus.ts` "Enviado" / "Error de envío".
   - Done when: jest tests for `controlStatus` and the products API params pass; `npx tsc --noEmit` clean.
 
-- [ ] **T19. Pure control logic for coffee.** FR-9a, FR-27, FR-27a
+- [x] **T19. Pure control logic for coffee.** FR-9a, FR-27, FR-27a
   - `isEmptyLoadAllowed(controlType, business)`, `productsForControl(products, existingItems)`.
   - Done when: `editControlLogic` jest tests (coffee → no empty load, existing lines kept) pass; `npx jest` green.
 
-- [ ] **T20. New control screen by route business.** FR-8, FR-27, FR-27a
+- [ ] **T20. New control screen by route business.** FR-8, FR-27, FR-27a (automated gates done; device check pending)
   - `app/new-control.tsx`: products loaded after picking the route, reloaded on route change, draft restored
     only for the same route, toggle hidden for coffee.
   - Done when: `npx jest` and `npx tsc --noEmit` pass; emulator check: water route unchanged, coffee route shows
     only coffee products and no "Vino sin carga".
 
-- [ ] **T21. Edit and approval screens.** FR-9a, FR-13, FR-14, FR-27a, FR-31
+- [ ] **T21. Edit and approval screens.** FR-9a, FR-13, FR-14, FR-27a, FR-31 (automated gates done; device check pending)
   - `edit-control.tsx` (`getProducts(control.business)` + existing lines, toggle hidden, "Datos del remito",
     texts without "Aguas"); `approval-detail.tsx` (names from `item.productName`, pack sizes from
     `getAllProducts()`).
