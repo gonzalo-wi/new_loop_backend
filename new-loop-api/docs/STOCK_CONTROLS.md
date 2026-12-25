@@ -6,6 +6,7 @@ Módulo para registrar salidas y entradas de mercadería de los repartos.
 
 ## Índice
 
+- [Negocio: Agua y Café](#negocio-agua-y-café)
 - [Crear control](#crear-control)
 - [Listar controles](#listar-controles)
 - [Obtener control por ID](#obtener-control-por-id)
@@ -15,6 +16,43 @@ Módulo para registrar salidas y entradas de mercadería de los repartos.
 - [Ver remito en PDF](#ver-remito-en-pdf)
 - [Pronóstico de carga (CLARKISTA)](#pronóstico-de-carga-clarkista)
 - [Referencia de campos](#referencia-de-campos)
+
+---
+
+## Negocio: Agua y Café
+
+Cada reparto y cada producto tiene un negocio (`business`): `WATER` (default) o `COFFEE`. Un control toma el negocio de su reparto y la respuesta lo trae en `business`. Un reparto con controles no cancelados no puede cambiar de negocio.
+
+### Productos del control
+
+- Un control lleva solo productos de su negocio. Una línea en cero de otro negocio se descarta; con cantidad responde `400` "El producto <código> no pertenece al negocio del reparto".
+- Se agrega una línea en cero por cada producto activo del negocio que no venga en el request. Al modificar o corregir, las líneas que el control ya tenía se conservan.
+- Si el negocio no tiene productos activos, crear responde `400` "El negocio <Agua|Café> no tiene productos activos".
+- Un control de café necesita al menos un producto con cantidad (`400` "Un control de café necesita al menos un producto con cantidad"). En salidas cuenta el total; en entradas, total, llenos o cambio.
+
+### Envío a Café
+
+Los controles de café se envían a Café en los mismos momentos en que los de agua se envían a Aguas (también al corregir una entrada). Los estados son los mismos: `SENT_TO_AGUAS` si salió bien, `AGUAS_ERROR` si falló. El formulario y el número de remito de Café se guardan en `aguasFormulario` / `aguasNroRemito`, y el remito PDF los imprime.
+
+- Solo se envían las líneas con cantidad: en salidas el total; en entradas total, llenos y recambio.
+- El número de reparto que recibe Café es el código del reparto, así que tiene que ser numérico (el formulario de repartos del panel ya lo exige). Si no lo es, no se llama a Café y queda `AGUAS_ERROR` con "El reparto <código> no tiene número".
+- Es un error cualquier respuesta que no sea 2xx con `success: true`, y la falta de respuesta.
+- Un control ya enviado no se vuelve a enviar (salvo por una corrección), y dos envíos simultáneos del mismo control se hacen de a uno: Café no detecta duplicados.
+
+Configuración: `CAFE_BASE_URL` y `CAFE_ENVIRONMENT` (`PRUEBA`, `TEST` o `PROD`; por defecto `PRUEBA`; otro valor impide el arranque).
+
+### Reintentos de Café
+
+La respuesta más reciente decide la política:
+
+| Último resultado | Reintento |
+|------------------|-----------|
+| Cualquier error, salvo un 409 en una salida | Cada 5 minutos, hasta 5 reintentos |
+| 409 en una salida (Café todavía no puede recibir esa fecha) | Cada 15 minutos hasta que termina la fecha del control; estos intentos no cuentan para el límite |
+
+Los intervalos son los configurados (`integrations.aguas.retry-interval-ms`, `integrations.aguas.max-retries`, `CAFE_CONFLICT_RETRY_INTERVAL`). Cada intento queda registrado con hora, código y mensaje de Café (tabla `integration_attempts`).
+
+Cuando una salida con 409 se queda sin fecha, el backend escribe en el log `Café: no more automatic retries scheduled for control ...` y no vuelve a intentar: el control queda en `AGUAS_ERROR` con el último mensaje de Café en Integraciones, y hay que resolverlo a mano. El reintento manual de Integraciones funciona aunque los automáticos se hayan terminado, pero solo si el control sigue en `AGUAS_ERROR` y ese envío es el último del control (una corrección genera uno nuevo); si no, responde que no hay nada para reintentar. Si el backend se reinicia, la línea del log puede repetirse una vez.
 
 ---
 
@@ -434,10 +472,10 @@ El navegador lo abre directo (se puede ver o guardar desde ahí). El PDF incluye
 {
   "status": 409,
   "error": "Conflict",
-  "message": "Remito not available for stock control <id>: the control has not been confirmed with Aguas yet"
+  "message": "Remito not available for stock control <id>: the control has no remito number yet"
 }
 ```
-> Pasa si el control es de tipo `ENTRY` (los remitos son solo de salidas), o si la salida todavía no se envió/confirmó con Aguas.
+> Pasa si el control es de tipo `ENTRY` (los remitos son solo de salidas), o si la salida todavía no se envió/confirmó con Aguas o con Café.
 
 ### Cantidades en el remito
 
@@ -462,7 +500,7 @@ Content-Type: application/json
 Devuelve un solo `application/pdf` con un remito por hoja, en el orden pedido (ids repetidos se imprimen una vez). Entre 1 y 100 ids; fuera de eso, `400`. Si alguno no existe o no tiene remito, `409` y no se genera nada; el mensaje lista todos los que fallaron:
 
 ```json
-{ "status": 409, "message": "Some remitos are not available: route 22: the control has not been confirmed with Aguas yet; control <id>: not found" }
+{ "status": 409, "message": "Some remitos are not available: route 22: the control has no remito number yet; control <id>: not found" }
 ```
 
 ### Marcar varios como impresos
@@ -570,6 +608,7 @@ PENDING_DRIVER_APPROVAL  (al crearse)
 | `branchName`   | string    | Nombre de la sucursal                               |
 | `routeId`      | UUID      | ID del reparto                                      |
 | `routeCode`    | string    | Código del reparto                                  |
+| `business`     | string    | `WATER` o `COFFEE`, el negocio del reparto (solo lectura) |
 | `controllerId` | UUID      | ID del controlador (puede ser `null`)               |
 | `driverRejectionReason` | string | Motivo del rechazo del repartidor; solo mientras está `REJECTED_BY_DRIVER` |
 | `controlDate`  | date      | Fecha del control                                   |
