@@ -1,5 +1,6 @@
 package com.loop.new_loop_api.products.controller;
 
+import com.loop.new_loop_api.common.entity.Business;
 import com.loop.new_loop_api.common.response.ApiResponse;
 import com.loop.new_loop_api.products.dto.CreateProductRequest;
 import com.loop.new_loop_api.products.dto.ProductResponse;
@@ -31,14 +32,16 @@ public class ProductController {
     }
 
     @Parameters({
+            @Parameter(name = "business", description = "WATER or COFFEE; omitted = every product", example = "COFFEE"),
             @Parameter(name = "page", description = "Page number (0-indexed)", example = "0"),
             @Parameter(name = "size", description = "Page size",               example = "20"),
             @Parameter(name = "sort", description = "Sort: field,direction",   example = "displayOrder,asc")
     })
     @GetMapping
     public ResponseEntity<ApiResponse<Page<ProductResponse>>> getAllProducts(
+            @RequestParam(required = false) Business business,
             @PageableDefault(size = 20, sort = "displayOrder") Pageable pageable) {
-        return ResponseEntity.ok(ApiResponse.ok(productService.getAllProducts(pageable)));
+        return ResponseEntity.ok(ApiResponse.ok(productService.getAllProducts(business, pageable)));
     }
 
     @GetMapping("/{id}")

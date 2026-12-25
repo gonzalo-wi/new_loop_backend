@@ -4,5 +4,6 @@ public enum IntegrationName {
     AGUAS,
     POWERFLEET,
     ODOO,
-    JMOBILE
+    JMOBILE,
+    CAFE
 }

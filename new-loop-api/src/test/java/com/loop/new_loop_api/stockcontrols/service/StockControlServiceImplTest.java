@@ -3,6 +3,9 @@ package com.loop.new_loop_api.stockcontrols.service;
 import com.loop.new_loop_api.audit.service.iService.AuditService;
 import com.loop.new_loop_api.branches.entity.Branch;
 import com.loop.new_loop_api.branches.repository.BranchRepository;
+import com.loop.new_loop_api.common.entity.Business;
+import com.loop.new_loop_api.products.entity.Product;
+import com.loop.new_loop_api.stockcontrols.exception.EmptyCoffeeControlException;
 import com.loop.new_loop_api.common.security.AuthenticatedUser;
 import com.loop.new_loop_api.common.security.CurrentUserProvider;
 import com.loop.new_loop_api.integrations.aguas.metrics.AguasControlMetrics;
@@ -23,7 +26,7 @@ import com.loop.new_loop_api.stockcontrols.entity.StockControl;
 import com.loop.new_loop_api.stockcontrols.entity.StockControlItem;
 import com.loop.new_loop_api.stockcontrols.entity.StockControlListOrder;
 import com.loop.new_loop_api.stockcontrols.event.StockControlCorrectedEvent;
-import com.loop.new_loop_api.stockcontrols.event.StockControlReadyForAguasEvent;
+import com.loop.new_loop_api.stockcontrols.event.StockControlReadyToSendEvent;
 import com.loop.new_loop_api.stockcontrols.exception.ControlEditNotAllowedException;
 import com.loop.new_loop_api.stockcontrols.exception.DuplicateControlException;
 import com.loop.new_loop_api.stockcontrols.exception.CorrectionNotAllowedException;
@@ -63,6 +66,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -240,7 +244,7 @@ class StockControlServiceImplTest {
                         .code("P1")
                         .active(true)
                         .build()));
-        when(productRepository.findByActiveTrue()).thenReturn(List.of());
+        when(productRepository.findByActiveTrueAndBusiness(Business.WATER)).thenReturn(List.of());
         when(stockControlMapper.toItem(eq(request.getItems().get(0)), any(), eq(existingControl))).thenReturn(newItem);
         when(stockControlRepository.saveAndFlush(existingControl)).thenReturn(existingControl);
         when(stockControlRepository.save(existingControl)).thenReturn(existingControl);
@@ -258,7 +262,7 @@ class StockControlServiceImplTest {
 
         var eventCaptor = ArgumentCaptor.forClass(StockControlCorrectedEvent.class);
         verify(eventPublisher).publishEvent(eventCaptor.capture());
-        assertThat(eventCaptor.getValue().controlId()).isEqualTo(controlId);
+        assertThat(eventCaptor.getValue()).isEqualTo(new StockControlCorrectedEvent(controlId, Business.WATER));
 
         verify(stockControlRepository, times(1)).save(existingControl);
         verify(aguasControlMetrics, times(1)).recordCorrected();
@@ -340,7 +344,7 @@ class StockControlServiceImplTest {
         when(currentUserProvider.current()).thenReturn(Optional.of(nonSupervisor(editorRole)));
         var existing = entryControl(status);
         when(stockControlRepository.findByIdForUpdate(controlId)).thenReturn(Optional.of(existing));
-        when(stockControlRepository.saveAndFlush(existing)).thenReturn(existing);
+        lenient().when(stockControlRepository.saveAndFlush(existing)).thenReturn(existing);
         when(stockControlMapper.toResponse(existing)).thenReturn(StockControlResponse.builder().id(controlId).build());
         return existing;
     }
@@ -442,9 +446,9 @@ class StockControlServiceImplTest {
 
         assertThat(pending.getStatus()).isEqualTo(ControlStatus.ACCEPTED_BY_DRIVER);
         assertThat(pending.getApprovedAt()).isNotNull();
-        var eventCaptor = ArgumentCaptor.forClass(StockControlReadyForAguasEvent.class);
+        var eventCaptor = ArgumentCaptor.forClass(StockControlReadyToSendEvent.class);
         verify(eventPublisher).publishEvent(eventCaptor.capture());
-        assertThat(eventCaptor.getValue().controlId()).isEqualTo(controlId);
+        assertThat(eventCaptor.getValue()).isEqualTo(new StockControlReadyToSendEvent(controlId, Business.WATER));
         verify(operationEventRecorder).controlApproved(pending);
     }
 
@@ -486,7 +490,7 @@ class StockControlServiceImplTest {
         var request = createRequest(created);
         stubCreationLookups(created, false);
         when(stockControlMapper.toEntity(eq(request), any(), any(), any())).thenReturn(created);
-        when(productRepository.findByActiveTrue()).thenReturn(List.of());
+        when(productRepository.findByActiveTrueAndBusiness(Business.WATER)).thenReturn(List.of(water));
         when(stockControlRepository.saveAndFlush(created)).thenReturn(created);
 
         stockControlService.createControl(request);
@@ -694,7 +698,7 @@ class StockControlServiceImplTest {
 
         assertThatThrownBy(() -> stockControlService.generateRemitosPdf(List.of(ok.getId(), pending.getId(), missing)))
                 .isInstanceOf(RemitoBatchNotAvailableException.class)
-                .hasMessageContaining("route 22: the control has not been confirmed with Aguas yet")
+                .hasMessageContaining("route 22: the control has no remito number yet")
                 .hasMessageContaining("control " + missing + ": not found")
                 .hasMessageNotContaining("route 11");
         verifyNoInteractions(remitoPdfGenerator);
@@ -876,5 +880,180 @@ class StockControlServiceImplTest {
         exit.setAguasFormulario("R");
         exit.setAguasNroRemito(123L);
         return exit;
+    }
+
+    // 12. Product lines by business (spec 012); the real mapper so the stored lines can be asserted
+    private final Product water    = product("B20", Business.WATER, true);
+    private final Product capsules = product("K", Business.COFFEE, true);
+    private final Product machines = product("P", Business.COFFEE, true);
+
+    private static Product product(String code, Business business, boolean active) {
+        return Product.builder().id(UUID.randomUUID()).code(code).business(business).active(active).build();
+    }
+
+    private StockControlServiceImpl serviceWithRealMapper() {
+        return new StockControlServiceImpl(
+                stockControlRepository, new StockControlMapper(), branchRepository, routeRepository,
+                productRepository, auditService, eventPublisher, remitoPdfGenerator, currentUserProvider,
+                aguasControlMetrics, operationEventRecorder, holidayService);
+    }
+
+    private static CreateStockControlItemRequest item(Product product, int total) {
+        var item = new CreateStockControlItemRequest();
+        item.setProductId(product.getId());
+        item.setTotalQuantity(total);
+        item.setFullQuantity(0);
+        item.setExchangeQuantity(0);
+        return item;
+    }
+
+    private CreateStockControlRequest exitCreation(Business business, CreateStockControlItemRequest... items) {
+        var branch = Branch.builder().id(UUID.randomUUID()).name("Branch 1").build();
+        var route  = Route.builder().id(UUID.randomUUID()).code("500").business(business).build();
+        var date   = java.time.LocalDate.now();
+        when(branchRepository.findById(branch.getId())).thenReturn(Optional.of(branch));
+        when(routeRepository.findById(route.getId())).thenReturn(Optional.of(route));
+        var request = new CreateStockControlRequest();
+        request.setType(ControlType.EXIT);
+        request.setBranchId(branch.getId());
+        request.setRouteId(route.getId());
+        request.setControlDate(date);
+        request.setItems(List.of(items));
+        return request;
+    }
+
+    private void stubProducts(Product... products) {
+        for (var product : products) {
+            when(productRepository.findById(product.getId())).thenReturn(Optional.of(product));
+        }
+    }
+
+    private StockControl stubEditableControl(Business business, ControlStatus status, Product onControl) {
+        var existing = entryControl(status);
+        existing.getRoute().setBusiness(business);
+        existing.getItems().add(StockControlItem.builder().stockControl(existing).product(onControl)
+                .totalQuantity(1).fullQuantity(0).exchangeQuantity(0).build());
+        when(currentUserProvider.current()).thenReturn(Optional.of(supervisor()));
+        lenient().when(stockControlRepository.saveAndFlush(existing)).thenReturn(existing);
+        return existing;
+    }
+
+    @Test
+    void shouldFillAWaterControlOnlyWithWaterLinesAndDropZeroCoffeeLines() {
+        var soda    = product("S1", Business.WATER, true);
+        var request = exitCreation(Business.WATER, item(water, 3), item(capsules, 0));
+        stubProducts(water, capsules);
+        when(productRepository.findByActiveTrueAndBusiness(Business.WATER)).thenReturn(List.of(water, soda));
+        when(stockControlRepository.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var response = serviceWithRealMapper().createControl(request);
+
+        assertThat(response.getBusiness()).isEqualTo(Business.WATER);
+        assertThat(response.getItems())
+                .extracting(line -> line.getProductCode(), line -> line.getTotalQuantity())
+                .containsExactly(org.assertj.core.api.Assertions.tuple("B20", 3),
+                        org.assertj.core.api.Assertions.tuple("S1", 0));
+    }
+
+    @Test
+    void shouldRejectACoffeeControlWithEverythingAtZero() {
+        var request = exitCreation(Business.COFFEE, item(capsules, 0));
+        stubProducts(capsules);
+        when(productRepository.findByActiveTrueAndBusiness(Business.COFFEE)).thenReturn(List.of(capsules, machines));
+
+        assertThatThrownBy(() -> serviceWithRealMapper().createControl(request))
+                .isInstanceOf(EmptyCoffeeControlException.class);
+
+        verify(stockControlRepository, never()).saveAndFlush(any());
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ControlStatus.class, names = {"PENDING_DRIVER_APPROVAL", "REJECTED_BY_DRIVER"})
+    void shouldKeepAnInactiveLineWhenACoffeeControlIsEdited(ControlStatus status) {
+        var retired  = product("OLD", Business.COFFEE, false);
+        var existing = stubEditableControl(Business.COFFEE, status, retired);
+        stubProducts(retired);
+        when(productRepository.findByActiveTrueAndBusiness(Business.COFFEE)).thenReturn(List.of(capsules));
+        var request = new UpdateStockControlRequest();
+        request.setItems(List.of(item(retired, 2)));
+        when(stockControlRepository.findByIdForUpdate(controlId)).thenReturn(Optional.of(existing));
+
+        serviceWithRealMapper().updateControl(controlId, request);
+
+        assertThat(existing.getItems())
+                .extracting(line -> line.getProduct().getCode(), StockControlItem::getTotalQuantity)
+                .containsExactly(org.assertj.core.api.Assertions.tuple("OLD", 2),
+                        org.assertj.core.api.Assertions.tuple("K", 0));
+    }
+
+    @Test
+    void shouldRejectAnEditThatLeavesACoffeeControlAtZero() {
+        var existing = stubEditableControl(Business.COFFEE, ControlStatus.PENDING_DRIVER_APPROVAL, capsules);
+        when(stockControlRepository.findByIdForUpdate(controlId)).thenReturn(Optional.of(existing));
+        when(productRepository.findByActiveTrueAndBusiness(Business.COFFEE)).thenReturn(List.of(capsules));
+        stubProducts(capsules);
+        var request = new UpdateStockControlRequest();
+        request.setItems(List.of(item(capsules, 0)));
+        var service = serviceWithRealMapper();
+
+        assertThatThrownBy(() -> service.updateControl(controlId, request))
+                .isInstanceOf(EmptyCoffeeControlException.class);
+    }
+
+    @Test
+    void shouldKeepALineOfAnotherBusinessWhenACorrectionOmitsIt() {
+        var existing = stubEditableControl(Business.WATER, ControlStatus.SENT_TO_AGUAS, capsules);
+        stubProducts(water);
+        when(productRepository.findByActiveTrueAndBusiness(Business.WATER)).thenReturn(List.of(water));
+        when(stockControlRepository.findById(controlId)).thenReturn(Optional.of(existing));
+        when(stockControlRepository.save(existing)).thenReturn(existing);
+        var request = new CorrectStockControlRequest();
+        request.setReason("Cantidad mal cargada");
+        request.setItems(List.of(item(water, 4)));
+
+        serviceWithRealMapper().correctControl(controlId, request);
+
+        assertThat(existing.getItems()).extracting(line -> line.getProduct().getCode()).containsExactly("B20", "K");
+    }
+
+    // 13. Events carry the business of the route, which picks the external system (spec 012)
+    @Test
+    void shouldPublishACoffeeExitWithItsBusinessWhenItIsCreated() {
+        var request = exitCreation(Business.COFFEE, item(capsules, 2));
+        stubProducts(capsules);
+        when(productRepository.findByActiveTrueAndBusiness(Business.COFFEE)).thenReturn(List.of(capsules));
+        when(stockControlRepository.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        serviceWithRealMapper().createControl(request);
+
+        var event = ArgumentCaptor.forClass(StockControlReadyToSendEvent.class);
+        verify(eventPublisher).publishEvent(event.capture());
+        assertThat(event.getValue().business()).isEqualTo(Business.COFFEE);
+    }
+
+    @Test
+    void shouldPublishACoffeeEntryWithItsBusinessOnlyOnceTheDriverApprovesIt() {
+        var pending = entryControl(ControlStatus.PENDING_DRIVER_APPROVAL);
+        pending.getRoute().setBusiness(Business.COFFEE);
+        when(stockControlRepository.findByIdForUpdate(controlId)).thenReturn(Optional.of(pending));
+        when(stockControlRepository.save(pending)).thenReturn(pending);
+
+        stockControlService.approveControl(controlId);
+
+        verify(eventPublisher).publishEvent(new StockControlReadyToSendEvent(controlId, Business.COFFEE));
+    }
+
+    @Test
+    void shouldPublishACoffeeCorrectionWithItsBusiness() {
+        var existing = stubEditableControl(Business.COFFEE, ControlStatus.SENT_TO_AGUAS, capsules);
+        when(stockControlRepository.findById(controlId)).thenReturn(Optional.of(existing));
+        when(stockControlRepository.save(existing)).thenReturn(existing);
+        var request = new CorrectStockControlRequest();
+        request.setReason("Cantidad mal cargada");
+
+        serviceWithRealMapper().correctControl(controlId, request);
+
+        verify(eventPublisher).publishEvent(new StockControlCorrectedEvent(controlId, Business.COFFEE));
     }
 }

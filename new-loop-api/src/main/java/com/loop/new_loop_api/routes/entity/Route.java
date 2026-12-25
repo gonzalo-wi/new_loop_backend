@@ -2,6 +2,7 @@ package com.loop.new_loop_api.routes.entity;
 
 import com.loop.new_loop_api.branches.entity.Branch;
 import com.loop.new_loop_api.common.entity.Activatable;
+import com.loop.new_loop_api.common.entity.Business;
 import com.loop.new_loop_api.users.entity.User;
 import jakarta.persistence.*;
 import lombok.*;
@@ -40,6 +41,11 @@ public class Route implements Activatable {
 
     @Builder.Default
     private Boolean active = true;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    @Builder.Default
+    private Business business = Business.WATER;
 
     @Column(length = 500)
     private String observations;

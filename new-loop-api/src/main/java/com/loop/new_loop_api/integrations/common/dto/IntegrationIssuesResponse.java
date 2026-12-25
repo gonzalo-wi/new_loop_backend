@@ -11,7 +11,7 @@ public record IntegrationIssuesResponse(Summary summary, List<Issue> issues, boo
     public record Summary(int retriesExhausted, int stuck, int neverSent, int retrying) {}
 
     /**
-     * One record that did not reach Aguas/Odoo. logId is null for NEVER_SENT (there is no attempt to retry);
+     * One record that did not reach Aguas/Odoo/Café. logId is null for NEVER_SENT (there is no attempt to retry);
      * entityKind is the control type (EXIT/ENTRY) or movement type (LOAD/UNLOAD).
      */
     public record Issue(

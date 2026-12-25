@@ -44,6 +44,7 @@ public class StockControlMapper {
                 .branchName(control.getBranch().getName())
                 .routeId(control.getRoute().getId())
                 .routeCode(control.getRoute().getCode())
+                .business(control.getRoute().getBusiness())
                 .controllerId(control.getControllerId())
                 .controlDate(control.getControlDate())
                 .truckOrdered(control.getTruckOrdered())
@@ -68,14 +69,17 @@ public class StockControlMapper {
     }
 
     /** In ENTRY controls a fullEqualsTotal product stores full = total, whatever the client sent (EXIT doesn't count full). */
+    public static Integer fullQuantity(CreateStockControlItemRequest request, Product product, ControlType type) {
+        var fullMirrorsTotal = type == ControlType.ENTRY && Boolean.TRUE.equals(product.getFullEqualsTotal());
+        return fullMirrorsTotal ? request.getTotalQuantity() : request.getFullQuantity();
+    }
+
     public StockControlItem toItem(CreateStockControlItemRequest request, Product product, StockControl control) {
-        var fullMirrorsTotal = control.getType() == ControlType.ENTRY && Boolean.TRUE.equals(product.getFullEqualsTotal());
-        var fullQuantity = fullMirrorsTotal ? request.getTotalQuantity() : request.getFullQuantity();
         return StockControlItem.builder()
                 .stockControl(control)
                 .product(product)
                 .totalQuantity(request.getTotalQuantity())
-                .fullQuantity(fullQuantity)
+                .fullQuantity(fullQuantity(request, product, control.getType()))
                 .exchangeQuantity(request.getExchangeQuantity())
                 .observations(request.getObservations())
                 .build();

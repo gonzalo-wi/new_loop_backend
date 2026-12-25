@@ -1,5 +1,6 @@
 package com.loop.new_loop_api.products.dto;
 
+import com.loop.new_loop_api.common.entity.Business;
 import com.loop.new_loop_api.products.entity.ProductType;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
@@ -27,4 +28,7 @@ public class UpdateProductRequest {
     private Integer packQuantity;
 
     private Boolean fullEqualsTotal;
+
+    // Omitted = unchanged.
+    private Business business;
 }

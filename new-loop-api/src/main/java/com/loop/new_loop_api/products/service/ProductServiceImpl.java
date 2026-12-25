@@ -1,5 +1,6 @@
 package com.loop.new_loop_api.products.service;
 
+import com.loop.new_loop_api.common.entity.Business;
 import com.loop.new_loop_api.audit.service.iService.AuditService;
 import com.loop.new_loop_api.common.service.ActivationService;
 import com.loop.new_loop_api.products.dto.CreateProductRequest;
@@ -40,9 +41,11 @@ public class ProductServiceImpl implements ProductService {
 
     @Override
     @Transactional(readOnly = true)
-    public Page<ProductResponse> getAllProducts(Pageable pageable) {
-        return productRepository.findAll(pageable)
-                .map(productMapper::toResponse);
+    public Page<ProductResponse> getAllProducts(Business business, Pageable pageable) {
+        var products = business == null
+                ? productRepository.findAll(pageable)
+                : productRepository.findByBusiness(business, pageable);
+        return products.map(productMapper::toResponse);
     }
 
     @Override

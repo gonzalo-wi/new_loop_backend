@@ -2,6 +2,7 @@ package com.loop.new_loop_api.integrations.common.service;
 
 import com.loop.new_loop_api.integrations.aguas.service.iService.AguasEquipmentService;
 import com.loop.new_loop_api.integrations.aguas.service.iService.AguasIntegrationService;
+import com.loop.new_loop_api.integrations.cafe.service.iService.CafeIntegrationService;
 import com.loop.new_loop_api.integrations.common.entity.IntegrationName;
 import com.loop.new_loop_api.integrations.common.exception.IntegrationLogNotFoundException;
 import com.loop.new_loop_api.integrations.common.repository.IntegrationLogRepository;
@@ -32,6 +33,7 @@ public class IntegrationRetryDispatcher {
     private final OdooRepairService        odooRepairService;         // Odoo  / DispenserMovement (UNLOAD -> repair intake)
     private final OdooDispatchService      odooDispatchService;       // Odoo  / DispenserMovement (LOAD -> dispatch/salida)
     private final OdooNoNormalizadoService odooNoNormalizadoService;  // Odoo  / DispenserMovement (UNLOAD unregistered -> no normalizados)
+    private final CafeIntegrationService   cafeIntegrationService;    // Café  / StockControl
 
     public void retry(UUID logId) {
         var integrationLog = integrationLogRepository.findById(logId)
@@ -49,6 +51,11 @@ public class IntegrationRetryDispatcher {
             } else {
                 odooDispatchService.retry(logId);
             }
+            return;
+        }
+
+        if (integrationLog.getIntegrationName() == IntegrationName.CAFE) {
+            cafeIntegrationService.retry(logId);
             return;
         }
 

@@ -27,6 +27,8 @@ public interface StockControlRepository extends JpaRepository<StockControl, UUID
     @Query("select sc from StockControl sc where sc.id = :id")
     Optional<StockControl> findByIdForUpdate(@Param("id") UUID id);
 
+    boolean existsByRouteIdAndStatusNot(UUID routeId, ControlStatus status);
+
     boolean existsByTypeAndRouteIdAndControlDateAndStatusNot(
             ControlType type, UUID routeId, LocalDate controlDate, ControlStatus status);
 

@@ -2,6 +2,12 @@ package com.loop.new_loop_api.routes.service;
 
 import com.loop.new_loop_api.audit.service.iService.AuditService;
 import com.loop.new_loop_api.branches.repository.BranchRepository;
+import com.loop.new_loop_api.common.entity.Business;
+import com.loop.new_loop_api.routes.dto.UpdateRouteRequest;
+import com.loop.new_loop_api.routes.exception.RouteBusinessChangeNotAllowedException;
+import com.loop.new_loop_api.stockcontrols.entity.ControlStatus;
+import com.loop.new_loop_api.stockcontrols.repository.StockControlRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.loop.new_loop_api.common.service.ActivationService;
 import com.loop.new_loop_api.routes.dto.RouteResponse;
 import com.loop.new_loop_api.routes.dto.RouteSummaryResponse;
@@ -26,11 +32,15 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -43,6 +53,7 @@ class RouteServiceImplTest {
     @Mock private UserRepository    userRepository;
     @Mock private AuditService      auditService;
     @Mock private ActivationService activationService;
+    @Mock private StockControlRepository stockControlRepository;
 
     @InjectMocks private RouteServiceImpl routeService;
 
@@ -106,5 +117,53 @@ class RouteServiceImplTest {
         var summary = routeService.getSummary();
 
         assertThat(summary).isEqualTo(new RouteSummaryResponse(0, 0, 0, List.of()));
+    }
+
+    @Test
+    void shouldRejectBusinessChangeWhenRouteHasControls() throws Exception {
+        var id    = UUID.randomUUID();
+        var route = Route.builder().id(id).code("Rto 500").build();
+        when(routeRepository.findById(id)).thenReturn(Optional.of(route));
+        when(stockControlRepository.existsByRouteIdAndStatusNot(id, ControlStatus.CANCELLED)).thenReturn(true);
+
+        assertThatThrownBy(() -> routeService.updateRoute(id, update("{\"business\":\"COFFEE\"}")))
+                .isInstanceOf(RouteBusinessChangeNotAllowedException.class)
+                .hasMessage("Un reparto con controles no puede cambiar de negocio");
+
+        verify(routeRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldAllowBusinessChangeWhenRouteHasNoControlsOrOnlyCancelledOnes() throws Exception {
+        var id      = UUID.randomUUID();
+        var route   = Route.builder().id(id).code("Rto 500").build();
+        var request = update("{\"business\":\"COFFEE\"}");
+        when(routeRepository.findById(id)).thenReturn(Optional.of(route));
+        when(stockControlRepository.existsByRouteIdAndStatusNot(id, ControlStatus.CANCELLED)).thenReturn(false);
+        when(routeRepository.save(route)).thenReturn(route);
+        when(routeMapper.toResponse(route)).thenReturn(RouteResponse.builder().id(id).build());
+
+        routeService.updateRoute(id, request);
+
+        verify(routeMapper).updateEntity(request, route, null, null);
+        verify(routeRepository).save(route);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"business\":\"WATER\"}"})
+    void shouldNotCheckControlsWhenBusinessDoesNotChange(String body) throws Exception {
+        var id    = UUID.randomUUID();
+        var route = Route.builder().id(id).code("Rto 1").business(Business.WATER).build();
+        when(routeRepository.findById(id)).thenReturn(Optional.of(route));
+        when(routeRepository.save(route)).thenReturn(route);
+        when(routeMapper.toResponse(route)).thenReturn(RouteResponse.builder().id(id).build());
+
+        routeService.updateRoute(id, update(body));
+
+        verifyNoInteractions(stockControlRepository);
+    }
+
+    private static UpdateRouteRequest update(String json) throws Exception {
+        return new ObjectMapper().readValue(json, UpdateRouteRequest.class);
     }
 }
