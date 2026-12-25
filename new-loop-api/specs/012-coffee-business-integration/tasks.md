@@ -101,27 +101,29 @@ implemented, reviewed and merged one repo at a time. Each milestone ends with it
 
 ## M2 — Panel (`front-analytics`)
 
-- [ ] **T14. Business types, labels and mapping.** FR-1, FR-3, FR-31, FR-32
+- [x] **T14. Business types, labels and mapping.** FR-1, FR-3, FR-31, FR-32
   - `src/shared/business.ts`; `business` in deliveries, products and stock types/services (missing → `WATER`);
     status labels "Enviado" / "Error de envío"; remito messages without "Aguas".
   - Done when: vitest tests for the DTO mappings and labels pass; `npx tsc --noEmit` clean.
 
-- [ ] **T15. Route and product forms and lists with business.** FR-3, FR-5, FR-6
+- [ ] **T15. Route and product forms and lists with business.** FR-3, FR-5, FR-6 (automated gates done; browser check pending)
   - `DeliveryFormModal`, `DeliveriesPage`, `ProductFormModal`, `ProductsPage`; backend 409 message shown.
   - Done when: `npx tsc --noEmit` and `npm run build` pass; checked in the browser against a backend with T2
     (create/edit route and product with business, 409 message on a route with controls).
 
-- [ ] **T16. Control form: products by route business, existing lines, coffee all-zero guard.** FR-8, FR-9a, FR-27, FR-31
+- [ ] **T16. Control form: products by route business, existing lines, coffee all-zero guard.** FR-8, FR-9a, FR-27, FR-31 (automated gates done; browser check pending)
   - Pure `stock/lib/controlProducts.ts` (`productsForControl`, `hasUsefulLine`) + `StockControlFormModal`.
   - Done when: `controlProducts.test.ts` passes (business filter, existing lines kept, useful-line rule);
     `npx tsc --noEmit`, `npx vitest run` clean; browser check: a coffee route shows only coffee products and
     cannot be saved with everything at zero.
 
-- [ ] **T17. Business badge in lists/detail, Integraciones labels, M2 closing check.** FR-22, FR-23c, FR-31, FR-32
+- [ ] **T17. Business badge in lists/detail, Integraciones labels, M2 closing check.** FR-22, FR-23c, FR-31, FR-32 (automated gates done; browser check pending)
   - `StockControlsPage`, `StockControlDetail`, audits `integration-issues.ts` (`CAFE: 'Café'`), `constants.ts`
     (`SEND_TO_CAFE`, `CAFE_ERROR`), generic empty title.
   - Done when: `npx tsc --noEmit`, `npx vitest run` and `npm run build` pass; browser check of the badge and a
     Café issue row; panel `CHANGELOG.md` entry added; local `new-loop-front\api.md` refreshed from `API.md`.
+  - Note (M2): the browser checks of T15-T17 are still pending (manual, needs a backend with M1). The panel
+    repo has no `CHANGELOG.md`, so no entry was added.
 
 ---
 
