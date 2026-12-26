@@ -1,5 +1,6 @@
 package com.loop.new_loop_api.products.dto;
 
+import com.loop.new_loop_api.common.entity.Business;
 import com.loop.new_loop_api.products.entity.ProductType;
 import jakarta.validation.constraints.*;
 import lombok.Getter;
@@ -33,4 +34,7 @@ public class CreateProductRequest {
     private Integer packQuantity;
 
     private Boolean fullEqualsTotal;
+
+    // Omitted = WATER.
+    private Business business;
 }

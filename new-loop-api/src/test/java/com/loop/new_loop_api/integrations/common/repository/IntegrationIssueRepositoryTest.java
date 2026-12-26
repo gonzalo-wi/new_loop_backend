@@ -135,6 +135,32 @@ class IntegrationIssueRepositoryTest extends PostgresIntegrationTest {
         assertThat(entityIds(repository.findNeverSent(stuckBefore, lookbackFrom))).doesNotContain(control);
     }
 
+    @Test
+    void shouldNotReportACoffeeControlSentToCafeAsNeverSent() {
+        var sent = exitControl(now.minusHours(2));
+        makeCoffee(sent);
+        jdbc.update("""
+                insert into integration_logs (id, integration_name, operation_type, entity_name, entity_id, status, created_at)
+                values (?, 'CAFE', 'OUT', 'StockControl', ?, 'SENT', ?)
+                """, UUID.randomUUID(), sent, Timestamp.valueOf(now.minusHours(1)));
+        var neverSent = exitControl(now.minusHours(2));
+        makeCoffee(neverSent);
+        var water = exitControl(now.minusHours(2));
+
+        var rows = repository.findNeverSent(stuckBefore, lookbackFrom);
+
+        assertThat(entityIds(rows)).contains(neverSent, water).doesNotContain(sent);
+        assertThat(rows).filteredOn(r -> neverSent.equals(r.entityId()))
+                .extracting(IntegrationIssueRow::integration).containsExactly("CAFE");
+        assertThat(rows).filteredOn(r -> water.equals(r.entityId()))
+                .extracting(IntegrationIssueRow::integration).containsExactly("AGUAS");
+    }
+
+    private void makeCoffee(UUID controlId) {
+        jdbc.update("update routes set business = 'COFFEE' where id = (select route_id from stock_controls where id = ?)",
+                controlId);
+    }
+
     private static IntegrationIssueRow rowFor(List<IntegrationIssueRow> rows, UUID logId) {
         return rows.stream().filter(r -> logId.equals(r.logId())).findFirst().orElseThrow();
     }

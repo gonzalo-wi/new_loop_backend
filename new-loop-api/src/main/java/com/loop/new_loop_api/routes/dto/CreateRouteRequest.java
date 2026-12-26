@@ -1,5 +1,6 @@
 package com.loop.new_loop_api.routes.dto;
 
+import com.loop.new_loop_api.common.entity.Business;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -24,4 +25,7 @@ public class CreateRouteRequest {
 
     @Size(max = 500, message = "Observations must not exceed 500 characters")
     private String observations;
+
+    // Omitted = WATER.
+    private Business business;
 }

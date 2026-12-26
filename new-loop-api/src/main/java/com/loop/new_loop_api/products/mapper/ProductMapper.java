@@ -1,5 +1,6 @@
 package com.loop.new_loop_api.products.mapper;
 
+import com.loop.new_loop_api.common.entity.Business;
 import com.loop.new_loop_api.products.dto.CreateProductRequest;
 import com.loop.new_loop_api.products.dto.ProductResponse;
 import com.loop.new_loop_api.products.dto.UpdateProductRequest;
@@ -19,6 +20,7 @@ public class ProductMapper {
                 .unit(request.getUnit())
                 .packQuantity(request.getPackQuantity())
                 .fullEqualsTotal(Boolean.TRUE.equals(request.getFullEqualsTotal()))
+                .business(Business.defaultIfNull(request.getBusiness()))
                 .active(true)
                 .build();
     }
@@ -34,6 +36,7 @@ public class ProductMapper {
                 .unit(product.getUnit())
                 .packQuantity(product.getPackQuantity())
                 .fullEqualsTotal(product.getFullEqualsTotal())
+                .business(product.getBusiness())
                 .active(product.getActive())
                 .createdAt(product.getCreatedAt())
                 .updatedAt(product.getUpdatedAt())
@@ -48,5 +51,6 @@ public class ProductMapper {
         if (request.getUnit() != null)         product.setUnit(request.getUnit());
         if (request.getPackQuantity() != null) product.setPackQuantity(request.getPackQuantity());
         if (request.getFullEqualsTotal() != null) product.setFullEqualsTotal(request.getFullEqualsTotal());
+        if (request.getBusiness() != null) product.setBusiness(request.getBusiness());
     }
 }

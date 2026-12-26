@@ -16,6 +16,9 @@ import com.loop.new_loop_api.products.repository.ProductRepository;
 import com.loop.new_loop_api.routes.entity.Route;
 import com.loop.new_loop_api.routes.exception.RouteNotFoundException;
 import com.loop.new_loop_api.routes.repository.RouteRepository;
+import com.loop.new_loop_api.stockcontrols.domain.ControlLinesPlanner;
+import com.loop.new_loop_api.stockcontrols.domain.ControlLinesPlanner.Line;
+import com.loop.new_loop_api.stockcontrols.domain.ControlLinesPlanner.Mode;
 import com.loop.new_loop_api.stockcontrols.domain.PendingArrivalOrder;
 import com.loop.new_loop_api.stockcontrols.dto.ArrivalsSummaryResponse;
 import com.loop.new_loop_api.stockcontrols.dto.CorrectStockControlRequest;
@@ -30,12 +33,11 @@ import com.loop.new_loop_api.stockcontrols.entity.StockControl;
 import com.loop.new_loop_api.stockcontrols.entity.StockControlItem;
 import com.loop.new_loop_api.stockcontrols.entity.StockControlListOrder;
 import com.loop.new_loop_api.stockcontrols.event.StockControlCorrectedEvent;
-import com.loop.new_loop_api.stockcontrols.event.StockControlReadyForAguasEvent;
+import com.loop.new_loop_api.stockcontrols.event.StockControlReadyToSendEvent;
 import com.loop.new_loop_api.stockcontrols.exception.ControlEditNotAllowedException;
 import com.loop.new_loop_api.stockcontrols.exception.CorrectionNotAllowedException;
 import com.loop.new_loop_api.stockcontrols.exception.DuplicateControlException;
 import com.loop.new_loop_api.stockcontrols.exception.ExitControlNotFoundException;
-import com.loop.new_loop_api.stockcontrols.exception.InactiveProductException;
 import com.loop.new_loop_api.stockcontrols.exception.InvalidControlStatusException;
 import com.loop.new_loop_api.stockcontrols.exception.RemitoBatchNotAvailableException;
 import com.loop.new_loop_api.stockcontrols.exception.RemitoNotAvailableException;
@@ -61,7 +63,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -117,7 +119,7 @@ public class StockControlServiceImpl implements StockControlService {
             throw new DuplicateControlException(request.getType(), route.getId(), date);
         }
         var control  = stockControlMapper.toEntity(request, branch, route, date);
-        control.getItems().addAll(buildItems(request.getItems(), control));
+        control.getItems().addAll(buildItems(Mode.CREATE, control, request.getItems(), List.of()));
         if (request.getType() == ControlType.ENTRY) {
             control.setStatus(ControlStatus.PENDING_DRIVER_APPROVAL);
             control.setConfirmedAt(LocalDateTime.now());
@@ -127,7 +129,7 @@ public class StockControlServiceImpl implements StockControlService {
         auditService.register("CREATE_STOCK_CONTROL", "StockControl", saved.getId(), null, response);
         operationEventRecorder.controlSubmitted(saved);
         if (saved.getType() == ControlType.EXIT) {
-            eventPublisher.publishEvent(new StockControlReadyForAguasEvent(saved.getId()));
+            eventPublisher.publishEvent(new StockControlReadyToSendEvent(saved.getId(), saved.getRoute().getBusiness()));
         }
         return response;
     }
@@ -190,10 +192,10 @@ public class StockControlServiceImpl implements StockControlService {
         var oldValue = stockControlMapper.toResponse(control);
         validateNoOtherActiveControl(control, targetDate(request, control));
         stockControlMapper.updateEntity(request, control);
-        if (request.getItems() != null) {
-            replaceItems(control, request.getItems());
-        }
         var resubmission = control.getStatus() == ControlStatus.REJECTED_BY_DRIVER;
+        if (request.getItems() != null) {
+            replaceItems(control, request.getItems(), resubmission ? Mode.RESUBMIT : Mode.EDIT);
+        }
         if (resubmission) {
             sendBackToDriver(control);
         }
@@ -217,7 +219,7 @@ public class StockControlServiceImpl implements StockControlService {
         var response = stockControlMapper.toResponse(saved);
         auditService.register("APPROVE_STOCK_CONTROL", "StockControl", saved.getId(), null, response);
         operationEventRecorder.controlApproved(saved);
-        eventPublisher.publishEvent(new StockControlReadyForAguasEvent(saved.getId()));
+        eventPublisher.publishEvent(new StockControlReadyToSendEvent(saved.getId(), saved.getRoute().getBusiness()));
         return response;
     }
 
@@ -251,7 +253,7 @@ public class StockControlServiceImpl implements StockControlService {
 
         auditService.register(CORRECT_STOCK_CONTROL_ACTION, "StockControl", saved.getId(), oldValue, response, request.getReason());
         operationEventRecorder.controlCorrected(saved, request.getReason());
-        eventPublisher.publishEvent(new StockControlCorrectedEvent(saved.getId()));
+        eventPublisher.publishEvent(new StockControlCorrectedEvent(saved.getId(), saved.getRoute().getBusiness()));
         aguasControlMetrics.recordCorrected();
         return response;
     }
@@ -367,7 +369,7 @@ public class StockControlServiceImpl implements StockControlService {
             return "remitos are only generated for EXIT controls";
         }
         if (control.getAguasFormulario() == null || control.getAguasNroRemito() == null) {
-            return "the control has not been confirmed with Aguas yet";
+            return "the control has no remito number yet";
         }
         return null;
     }
@@ -410,15 +412,16 @@ public class StockControlServiceImpl implements StockControlService {
         if (request.getObservations() != null) control.setObservations(request.getObservations());
         if (request.getTruckOrdered() != null) control.setTruckOrdered(request.getTruckOrdered());
         if (request.getItems() != null) {
-            replaceItems(control, request.getItems());
+            replaceItems(control, request.getItems(), Mode.CORRECT);
         }
     }
 
     /** Rebuilds the control's items from scratch: clears and flushes before re-adding to avoid stale rows. */
-    private void replaceItems(StockControl control, List<CreateStockControlItemRequest> items) {
+    private void replaceItems(StockControl control, List<CreateStockControlItemRequest> items, Mode mode) {
+        var existingProducts = control.getItems().stream().map(StockControlItem::getProduct).toList();
         control.getItems().clear();
         saveAndFlushControl(control);
-        control.getItems().addAll(buildItems(items, control));
+        control.getItems().addAll(buildItems(mode, control, items, existingProducts));
     }
 
     /** Branch-scoped roles only see their own branch: their branch always wins over any requested filter. */
@@ -437,26 +440,32 @@ public class StockControlServiceImpl implements StockControlService {
                 .orElse(requestedControllerId);
     }
 
-    /** Products not covered by the request are added with quantity 0, so the control (and Aguas) always sees the full catalog. */
-    private List<StockControlItem> buildItems(List<CreateStockControlItemRequest> requests, StockControl control) {
-        var items = new ArrayList<StockControlItem>();
-        var coveredProductIds = new HashSet<UUID>();
-
-        for (var req : requests) {
-            var product = findProductById(req.getProductId());
-            if (!product.getActive()) {
-                throw new InactiveProductException(product.getCode());
-            }
-            items.add(stockControlMapper.toItem(req, product, control));
-            coveredProductIds.add(product.getId());
+    /** The lines of a control as decided by {@link ControlLinesPlanner} for the business of its route. */
+    private List<StockControlItem> buildItems(Mode mode, StockControl control,
+                                              List<CreateStockControlItemRequest> requests,
+                                              List<Product> existingProducts) {
+        var business  = control.getRoute().getBusiness();
+        var requestOf = new IdentityHashMap<Line, CreateStockControlItemRequest>();
+        var requested = new ArrayList<Line>();
+        for (var request : requests) {
+            var line = toLine(request, control.getType());
+            requestOf.put(line, request);
+            requested.add(line);
         }
+        var lines = ControlLinesPlanner.plan(mode, business, control.getType(), requested, existingProducts,
+                productRepository.findByActiveTrueAndBusiness(business));
+        return lines.stream()
+                .map(line -> requestOf.containsKey(line)
+                        ? stockControlMapper.toItem(requestOf.get(line), line.product(), control)
+                        : stockControlMapper.toZeroItem(line.product(), control))
+                .toList();
+    }
 
-        productRepository.findByActiveTrue().stream()
-                .filter(product -> !coveredProductIds.contains(product.getId()))
-                .map(product -> stockControlMapper.toZeroItem(product, control))
-                .forEach(items::add);
-
-        return items;
+    private Line toLine(CreateStockControlItemRequest request, ControlType type) {
+        var product = findProductById(request.getProductId());
+        return new Line(product, request.getTotalQuantity(),
+                StockControlMapper.fullQuantity(request, product, type),
+                request.getExchangeQuantity(), request.getObservations());
     }
 
     private LocalDate resolveControlDate(ControlType type, LocalDate requested) {

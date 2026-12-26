@@ -1,6 +1,7 @@
 package com.loop.new_loop_api.products.entity;
 
 import com.loop.new_loop_api.common.entity.Activatable;
+import com.loop.new_loop_api.common.entity.Business;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
@@ -49,6 +50,11 @@ public class Product implements Activatable {
     @Column(name = "full_equals_total", nullable = false)
     @Builder.Default
     private Boolean fullEqualsTotal = false;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "business", nullable = false, length = 20)
+    @Builder.Default
+    private Business business = Business.WATER;
 
     @Column(name = "active", nullable = false)
     @Builder.Default

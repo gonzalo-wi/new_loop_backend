@@ -1,6 +1,7 @@
 package com.loop.new_loop_api.stockcontrols.pdf;
 
 import com.loop.new_loop_api.branches.entity.Branch;
+import com.loop.new_loop_api.common.entity.Business;
 import com.loop.new_loop_api.products.entity.Product;
 import com.loop.new_loop_api.routes.entity.Route;
 import com.loop.new_loop_api.stockcontrols.entity.ControlType;
@@ -66,6 +67,22 @@ class RemitoPdfGeneratorTest {
                 "30537882871", "CUIT", "IIBB", "Condición IVA", "Cód. 91", "Documento no válido como factura",
                 "REMITO DE SALIDA");
         assertThat(text).contains("REMITO", "R202", "367014", "Reparto", "49");
+    }
+
+    @Test
+    void shouldPrintACoffeeExitWithItsOwnLinesBranchHeaderAndCafeNumbers() throws IOException {
+        var control = controlWithItems(0);
+        control.setRoute(Route.builder().code("500").business(Business.COFFEE).build());
+        control.setAguasFormulario("R060");
+        control.setAguasNroRemito(45744L);
+        addItem(control, "K", "Café en grano 1 kg", 4, null);
+        addItem(control, "P", "Café molido 250 g", 0, null);
+
+        var text = firstPageText(generator.generate(control, false));
+
+        assertThat(text).contains("El Jumillano S.A", "30537882871", "Reparto", "500", "R060", "45744",
+                "Café en grano 1 kg4\n");
+        assertThat(text).doesNotContain("Café molido 250 g", "Bidón");
     }
 
     @Test

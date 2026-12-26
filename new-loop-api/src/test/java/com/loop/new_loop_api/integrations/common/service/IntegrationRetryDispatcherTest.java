@@ -2,6 +2,7 @@ package com.loop.new_loop_api.integrations.common.service;
 
 import com.loop.new_loop_api.integrations.aguas.service.iService.AguasEquipmentService;
 import com.loop.new_loop_api.integrations.aguas.service.iService.AguasIntegrationService;
+import com.loop.new_loop_api.integrations.cafe.service.iService.CafeIntegrationService;
 import com.loop.new_loop_api.integrations.common.entity.IntegrationLog;
 import com.loop.new_loop_api.integrations.common.entity.IntegrationName;
 import com.loop.new_loop_api.integrations.common.exception.IntegrationLogNotFoundException;
@@ -33,6 +34,7 @@ class IntegrationRetryDispatcherTest {
     @Mock private OdooRepairService        odooRepairService;
     @Mock private OdooDispatchService      odooDispatchService;
     @Mock private OdooNoNormalizadoService odooNoNormalizadoService;
+    @Mock private CafeIntegrationService   cafeIntegrationService;
 
     @InjectMocks private IntegrationRetryDispatcher dispatcher;
 
@@ -124,5 +126,17 @@ class IntegrationRetryDispatcherTest {
 
         assertThatThrownBy(() -> dispatcher.retry(logId))
                 .isInstanceOf(IntegrationLogNotFoundException.class);
+    }
+
+    @Test
+    void shouldRouteACafeLogToTheCafeService() {
+        var logId = UUID.randomUUID();
+        when(integrationLogRepository.findById(logId))
+                .thenReturn(Optional.of(logWith(IntegrationName.CAFE, "OUT", "StockControl")));
+
+        dispatcher.retry(logId);
+
+        verify(cafeIntegrationService).retry(logId);
+        verifyNoInteractions(aguasIntegrationService, aguasEquipmentService, odooRepairService, odooDispatchService);
     }
 }

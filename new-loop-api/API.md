@@ -79,6 +79,33 @@ El estado inicial de todo control es `CONTROLLED`. Los demás estados se asignan
 
 ---
 
+## Negocio (Agua / Café)
+
+Cada reparto y cada producto pertenece a un negocio, `business`: `WATER` (default) o `COFFEE`.
+
+| Dónde | Cambio |
+|-------|--------|
+| Respuestas de `/routes` y `/products` | Campo nuevo `business` |
+| `POST /routes`, `POST /products` | `business` opcional; si se omite queda `WATER` |
+| `PATCH /routes/{id}`, `PATCH /products/{id}` | `business` opcional; si se omite no cambia |
+| `PATCH /routes/{id}` con otro `business` en un reparto con controles no cancelados | `409` "Un reparto con controles no puede cambiar de negocio" |
+| `GET /products?business=WATER\|COFFEE` | Filtro opcional; sin él vienen todos los productos |
+| `StockControlResponse` | Campo de solo lectura `business`, el negocio del reparto |
+
+Un valor distinto de `WATER` o `COFFEE` responde `400`.
+
+Errores nuevos al crear, modificar o corregir un control (`400`):
+
+| Mensaje | Cuándo |
+|---------|--------|
+| "El producto <código> no pertenece al negocio del reparto" | Hay cantidad en un producto de otro negocio. Las líneas en cero de otro negocio se descartan sin error |
+| "El negocio <Agua\|Café> no tiene productos activos" | Solo al crear |
+| "Un control de café necesita al menos un producto con cantidad" | Control de café sin ninguna cantidad |
+
+**Envío a Café:** los controles de un reparto `COFFEE` se envían a Café y no a Aguas. Usan los mismos estados (`SENT_TO_AGUAS`, `AGUAS_ERROR`) y los mismos campos `aguasFormulario` / `aguasNroRemito`. En `GET /integration-logs` e `/integration-logs/issues` aparecen con la integración `CAFE`. El detalle del envío y los reintentos está en `docs/STOCK_CONTROLS.md`.
+
+---
+
 ## Endpoints
 
 ### POST /stock-controls
@@ -417,6 +444,7 @@ Ordenado por hora de llegada. Sin llegadas: `data: []`. Se omiten los controles 
 | `branchName`  | string   | Nombre de la sucursal |
 | `routeId`      | UUID     | ID del reparto |
 | `routeCode`    | string   | Código del reparto |
+| `business`     | string   | `WATER` o `COFFEE`, el negocio del reparto |
 | `controllerId` | UUID     | ID del usuario que realizó el control. `null` si no se envió. |
 | `controlDate`  | date     | Fecha para la que aplica el control (`YYYY-MM-DD`) |
 | `observations`| string   | Observaciones generales |

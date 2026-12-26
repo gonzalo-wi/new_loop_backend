@@ -1,6 +1,6 @@
 package com.loop.new_loop_api.integrations.common.dto;
 
-/** What an operator has to do about a send to Aguas/Odoo. Declared in priority order (most urgent first). */
+/** What an operator has to do about a send to Aguas/Odoo/Café. Declared in priority order (most urgent first). */
 public enum IntegrationIssueKind {
     /** Failed and the automatic retries are used up: needs a manual retry or a fix at the source. */
     RETRIES_EXHAUSTED,

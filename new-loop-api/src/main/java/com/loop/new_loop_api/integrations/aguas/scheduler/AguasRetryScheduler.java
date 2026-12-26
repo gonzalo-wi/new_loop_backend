@@ -1,5 +1,6 @@
 package com.loop.new_loop_api.integrations.aguas.scheduler;
 
+import com.loop.new_loop_api.integrations.common.entity.IntegrationName;
 import com.loop.new_loop_api.integrations.common.entity.IntegrationStatus;
 import com.loop.new_loop_api.integrations.common.repository.IntegrationLogRepository;
 import com.loop.new_loop_api.integrations.common.service.IntegrationRetryDispatcher;
@@ -23,14 +24,14 @@ public class AguasRetryScheduler {
     @Value("${integrations.aguas.max-retries}")
     private int maxRetries;
 
-    /** Periodically re-sends failed integration attempts (Aguas + Odoo) that still have retries left. */
+    /** Periodically re-sends failed integration attempts (Aguas + Odoo) that still have retries left. Café has its own. */
     @Scheduled(initialDelayString = "${integrations.aguas.retry-initial-delay-ms}",
                fixedDelayString   = "${integrations.aguas.retry-interval-ms}")
     // lockAtMostFor covers a full pass of slow/timing-out retries; lockAtLeastFor absorbs clock skew between instances.
     @SchedulerLock(name = "aguasRetryScheduler.retryFailed", lockAtMostFor = "PT30M", lockAtLeastFor = "PT30S")
     public void retryFailed() {
-        var failed = integrationLogRepository.findByStatusAndRetryCountLessThan(
-                IntegrationStatus.ERROR, maxRetries);
+        var failed = integrationLogRepository.findByIntegrationNameNotAndStatusAndRetryCountLessThan(
+                IntegrationName.CAFE, IntegrationStatus.ERROR, maxRetries);
 
         if (failed.isEmpty()) return;
 

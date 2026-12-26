@@ -2,6 +2,7 @@ package com.loop.new_loop_api.common.config;
 
 import com.loop.new_loop_api.audit.service.AuditServiceImpl;
 import com.loop.new_loop_api.integrations.aguas.scheduler.AguasRetryScheduler;
+import com.loop.new_loop_api.integrations.cafe.scheduler.CafeRetryScheduler;
 import com.loop.new_loop_api.integrations.common.scheduler.IntegrationLogPurgeScheduler;
 import net.javacrumbs.shedlock.core.LockProvider;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -41,6 +42,7 @@ class SchedulingConfigTest {
     void everyScheduledJobShouldHoldADistinctClusterLock() {
         var jobs = List.of(
                 scheduledMethod(AguasRetryScheduler.class),
+                scheduledMethod(CafeRetryScheduler.class),
                 scheduledMethod(AuditServiceImpl.class),
                 scheduledMethod(IntegrationLogPurgeScheduler.class));
 

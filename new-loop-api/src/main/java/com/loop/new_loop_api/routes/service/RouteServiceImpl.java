@@ -1,5 +1,6 @@
 package com.loop.new_loop_api.routes.service;
 
+import com.loop.new_loop_api.common.entity.Business;
 import com.loop.new_loop_api.audit.service.iService.AuditService;
 import com.loop.new_loop_api.common.service.ActivationService;
 import com.loop.new_loop_api.branches.entity.Branch;
@@ -11,6 +12,7 @@ import com.loop.new_loop_api.routes.dto.RouteSummaryResponse;
 import com.loop.new_loop_api.routes.dto.RouteSummaryResponse.BranchSummary;
 import com.loop.new_loop_api.routes.dto.UpdateRouteRequest;
 import com.loop.new_loop_api.routes.entity.Route;
+import com.loop.new_loop_api.routes.exception.RouteBusinessChangeNotAllowedException;
 import com.loop.new_loop_api.routes.exception.RouteCodeAlreadyExistsException;
 import com.loop.new_loop_api.routes.exception.RouteNotFoundException;
 import com.loop.new_loop_api.routes.exception.UserIsNotDriverException;
@@ -18,6 +20,8 @@ import com.loop.new_loop_api.routes.mapper.RouteMapper;
 import com.loop.new_loop_api.routes.repository.RouteBranchCount;
 import com.loop.new_loop_api.routes.repository.RouteRepository;
 import com.loop.new_loop_api.routes.service.iService.RouteService;
+import com.loop.new_loop_api.stockcontrols.entity.ControlStatus;
+import com.loop.new_loop_api.stockcontrols.repository.StockControlRepository;
 import com.loop.new_loop_api.users.entity.Role;
 import com.loop.new_loop_api.users.entity.User;
 import com.loop.new_loop_api.users.exception.UserNotFoundException;
@@ -44,6 +48,7 @@ public class RouteServiceImpl implements RouteService {
     private final UserRepository     userRepository;
     private final AuditService       auditService;
     private final ActivationService  activationService;
+    private final StockControlRepository stockControlRepository;
 
     @Override
     @Transactional
@@ -88,6 +93,7 @@ public class RouteServiceImpl implements RouteService {
         var route    = findRouteById(id);
         var oldValue = routeMapper.toResponse(route);
         validateCodeIsAvailable(request.getCode(), route);
+        validateBusinessChange(request.getBusiness(), route);
         var branch   = request.getBranchId() != null ? findBranchById(request.getBranchId()) : null;
         var driver   = request.getDriverId() != null ? resolveDriver(request.getDriverId()) : null;
         routeMapper.updateEntity(request, route, branch, driver);
@@ -140,6 +146,13 @@ public class RouteServiceImpl implements RouteService {
         }
     }
 
+
+    private void validateBusinessChange(Business requested, Route route) {
+        if (requested != null && requested != route.getBusiness()
+                && stockControlRepository.existsByRouteIdAndStatusNot(route.getId(), ControlStatus.CANCELLED)) {
+            throw new RouteBusinessChangeNotAllowedException();
+        }
+    }
 
     private User resolveDriver(UUID driverId) {
         if (driverId == null) return null;

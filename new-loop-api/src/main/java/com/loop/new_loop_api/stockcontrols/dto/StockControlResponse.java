@@ -1,5 +1,6 @@
 package com.loop.new_loop_api.stockcontrols.dto;
 
+import com.loop.new_loop_api.common.entity.Business;
 import com.loop.new_loop_api.stockcontrols.entity.ControlStatus;
 import com.loop.new_loop_api.stockcontrols.entity.ControlType;
 import lombok.Builder;
@@ -21,6 +22,7 @@ public class StockControlResponse {
     private String                         branchName;
     private UUID                           routeId;
     private String                         routeCode;
+    private Business                       business;
     private UUID                           controllerId;
     private LocalDate                      controlDate;
     private Boolean                        truckOrdered;

@@ -13,6 +13,7 @@ import com.loop.new_loop_api.settlements.exception.InvalidReceiptUploadException
 import com.loop.new_loop_api.settlements.exception.ReceiptImageTooLargeException;
 import com.loop.new_loop_api.settlements.exception.RouteWithoutNumberException;
 import com.loop.new_loop_api.settlements.exception.UnsupportedReceiptImageException;
+import com.loop.new_loop_api.stockcontrols.exception.InvalidControlLinesException;
 import com.loop.new_loop_api.users.exception.BranchRequiredForRoleException;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -109,6 +110,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BranchRequiredForRoleException.class)
     public ResponseEntity<ApiError> handleBranchRequired(BranchRequiredForRoleException ex, HttpServletRequest request) {
+        return buildResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), ex, request);
+    }
+
+    @ExceptionHandler(InvalidControlLinesException.class)
+    public ResponseEntity<ApiError> handleInvalidControlLines(InvalidControlLinesException ex, HttpServletRequest request) {
         return buildResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), ex, request);
     }
 

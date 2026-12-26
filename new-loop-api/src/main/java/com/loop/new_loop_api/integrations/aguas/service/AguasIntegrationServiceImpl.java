@@ -2,6 +2,7 @@ package com.loop.new_loop_api.integrations.aguas.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.loop.new_loop_api.audit.service.iService.AuditService;
+import com.loop.new_loop_api.common.entity.Business;
 import com.loop.new_loop_api.integrations.aguas.client.AguasClient;
 import com.loop.new_loop_api.integrations.aguas.mapper.AguasRequestMapper;
 import com.loop.new_loop_api.integrations.aguas.metrics.AguasControlMetrics;
@@ -54,6 +55,11 @@ public class AguasIntegrationServiceImpl implements AguasIntegrationService {
     private final AguasControlMetrics      aguasControlMetrics;
     private final IntegrationCallMetrics   integrationCallMetrics;
     private final OperationEventRecorder   operationEventRecorder;
+
+    @Override
+    public Business business() {
+        return Business.WATER;
+    }
 
     @Override
     @Transactional

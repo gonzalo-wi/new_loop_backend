@@ -1,5 +1,6 @@
 package com.loop.new_loop_api.integrations.common.repository;
 
+import com.loop.new_loop_api.common.entity.Business;
 import com.loop.new_loop_api.dispensers.entity.DispenserMovementStatus;
 import com.loop.new_loop_api.integrations.common.entity.IntegrationName;
 import com.loop.new_loop_api.integrations.common.entity.IntegrationStatus;
@@ -16,7 +17,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
-/** Finds stock controls and dispenser movements that did not reach Aguas/Odoo, with enough context to act on them. */
+/** Finds stock controls and dispenser movements that did not reach Aguas/Odoo/Café, with enough context to act on them. */
 @Repository
 @RequiredArgsConstructor
 public class IntegrationIssueRepository {
@@ -60,8 +61,8 @@ public class IntegrationIssueRepository {
             """;
 
     /**
-     * Records in a "ready to send to Aguas" state with no Aguas attempt at all. The lookback keeps out old data
-     * from before the integration existed.
+     * Records in a "ready to send" state with no attempt at all. A stock control's send goes to Aguas or to Café
+     * depending on its route's business. The lookback keeps out old data from before the integration existed.
      */
     private static final String NEVER_SENT_SQL = """
             SELECT CAST(NULL AS uuid) AS log_id, CAST(:aguas AS varchar) AS integration_name,
@@ -74,7 +75,9 @@ public class IntegrationIssueRepository {
               AND dm.created_at < :stuckBefore AND dm.created_at >= :lookbackFrom
               AND NOT EXISTS (SELECT 1 FROM integration_logs l WHERE l.entity_id = dm.id AND l.integration_name = :aguas)
             UNION ALL
-            SELECT CAST(NULL AS uuid), CAST(:aguas AS varchar), CAST(NULL AS varchar), CAST(:stockControl AS varchar),
+            SELECT CAST(NULL AS uuid),
+                   CASE WHEN r.business = :coffee THEN CAST(:cafe AS varchar) ELSE CAST(:aguas AS varchar) END,
+                   CAST(NULL AS varchar), CAST(:stockControl AS varchar),
                    sc.id, CAST(NULL AS varchar), 0, CAST(NULL AS text), COALESCE(sc.approved_at, sc.created_at),
                    r.code, sc.type, sc.control_date
             FROM stock_controls sc
@@ -82,7 +85,8 @@ public class IntegrationIssueRepository {
             WHERE ((sc.type = :exit AND sc.status = :controlled) OR sc.status = :accepted)
               AND COALESCE(sc.approved_at, sc.created_at) < :stuckBefore
               AND COALESCE(sc.approved_at, sc.created_at) >= :lookbackFrom
-              AND NOT EXISTS (SELECT 1 FROM integration_logs l WHERE l.entity_id = sc.id AND l.integration_name = :aguas)
+              AND NOT EXISTS (SELECT 1 FROM integration_logs l
+                              WHERE l.entity_id = sc.id AND l.integration_name IN (:aguas, :cafe))
             ORDER BY since
             LIMIT :limit
             """;
@@ -119,6 +123,8 @@ public class IntegrationIssueRepository {
                 .addValue("stuckBefore", stuckBefore)
                 .addValue("lookbackFrom", lookbackFrom)
                 .addValue("aguas", IntegrationName.AGUAS.name())
+                .addValue("cafe", IntegrationName.CAFE.name())
+                .addValue("coffee", Business.COFFEE.name())
                 .addValue("registered", DispenserMovementStatus.REGISTERED.name())
                 .addValue("exit", ControlType.EXIT.name())
                 .addValue("controlled", ControlStatus.CONTROLLED.name())

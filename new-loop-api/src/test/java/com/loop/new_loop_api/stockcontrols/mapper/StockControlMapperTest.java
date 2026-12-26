@@ -1,6 +1,9 @@
 package com.loop.new_loop_api.stockcontrols.mapper;
 
+import com.loop.new_loop_api.branches.entity.Branch;
+import com.loop.new_loop_api.common.entity.Business;
 import com.loop.new_loop_api.products.entity.Product;
+import com.loop.new_loop_api.routes.entity.Route;
 import com.loop.new_loop_api.stockcontrols.dto.CreateStockControlItemRequest;
 import com.loop.new_loop_api.stockcontrols.entity.ControlType;
 import com.loop.new_loop_api.stockcontrols.entity.StockControl;
@@ -51,5 +54,16 @@ class StockControlMapperTest {
         var item = stockControlMapper.toItem(itemRequest(12, 0), pallet, control(ControlType.EXIT));
 
         assertThat(item.getFullQuantity()).isZero();
+    }
+
+    @Test
+    void shouldAnswerTheBusinessOfTheControlsRoute() {
+        var control = StockControl.builder()
+                .type(ControlType.EXIT)
+                .branch(Branch.builder().name("Ciudadela").build())
+                .route(Route.builder().code("500").business(Business.COFFEE).build())
+                .build();
+
+        assertThat(stockControlMapper.toResponse(control).getBusiness()).isEqualTo(Business.COFFEE);
     }
 }

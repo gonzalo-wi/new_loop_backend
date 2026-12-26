@@ -1,5 +1,6 @@
 package com.loop.new_loop_api.routes.dto;
 
+import com.loop.new_loop_api.common.entity.Business;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -18,6 +19,7 @@ public class RouteResponse {
     private UUID          driverId;
     private String        driverName;
     private String        truckPlate;
+    private Business      business;
     private Boolean       active;
     private String        observations;
     private LocalDateTime createdAt;

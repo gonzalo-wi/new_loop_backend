@@ -1,5 +1,6 @@
 package com.loop.new_loop_api.products.dto;
 
+import com.loop.new_loop_api.common.entity.Business;
 import com.loop.new_loop_api.products.entity.ProductType;
 import lombok.Builder;
 import lombok.Getter;
@@ -20,6 +21,7 @@ public class ProductResponse {
     private String        unit;
     private Integer       packQuantity;
     private Boolean       fullEqualsTotal;
+    private Business      business;
     private Boolean       active;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

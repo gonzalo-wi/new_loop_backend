@@ -1,12 +1,17 @@
 package com.loop.new_loop_api.support;
 
+import com.loop.new_loop_api.common.entity.Business;
 import com.loop.new_loop_api.integrations.aguas.service.iService.AguasEquipmentService;
 import com.loop.new_loop_api.integrations.aguas.service.iService.AguasIntegrationService;
 import com.loop.new_loop_api.integrations.jmobile.service.iService.UnregisteredDispenserService;
 import com.loop.new_loop_api.integrations.odoo.service.iService.OdooDispatchService;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,6 +35,7 @@ import java.util.concurrent.TimeUnit;
         "spring.jpa.show-sql=false",
         "app.scheduling.enabled=false",
         "integrations.aguas.base-url=http://127.0.0.1:9",
+        "integrations.cafe.base-url=http://127.0.0.1:9",
         "integrations.aguas-equipment.base-url=http://127.0.0.1:9",
         "integrations.jmobile.base-url=http://127.0.0.1:9",
         "integrations.odoo.base-url=http://127.0.0.1:9",
@@ -38,10 +44,17 @@ import java.util.concurrent.TimeUnit;
 })
 public abstract class PostgresIntegrationTest {
 
-    @MockitoBean protected AguasIntegrationService      aguasIntegrationService;
+    // Not a @MockitoBean: the sender registry reads business() while the context starts.
+    @TestBean    protected AguasIntegrationService      aguasIntegrationService;
     @MockitoBean protected AguasEquipmentService        aguasEquipmentService;
     @MockitoBean protected OdooDispatchService          odooDispatchService;
     @MockitoBean protected UnregisteredDispenserService unregisteredDispenserService;
+
+    static AguasIntegrationService aguasIntegrationService() {
+        var service = mock(AguasIntegrationService.class);
+        when(service.business()).thenReturn(Business.WATER);
+        return service;
+    }
 
     /** Starts every task at the same instant and returns their outcomes (value or thrown exception). */
     protected static <T> List<Outcome<T>> runConcurrently(List<Callable<T>> tasks) throws InterruptedException {
