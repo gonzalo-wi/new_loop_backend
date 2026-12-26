@@ -100,7 +100,7 @@ Crea un nuevo control de salida (`EXIT`) o entrada (`ENTRY`).
 | `items`        | array   | Sí        | —          | Al menos un producto (ver tabla de items)                |
 
 > **Nota sobre `controlDate`:**
-> - Si no se envía y el tipo es `EXIT` → se asigna el **día siguiente** (salteando domingos)
+> - Si no se envía y el tipo es `EXIT` → en un reparto de agua se asigna el **día siguiente** (salteando domingos); en un reparto de café, el **día de hoy**
 > - Si no se envía y el tipo es `ENTRY` → se asigna el **día de hoy**
 > - Si se envía, se usa la fecha indicada
 

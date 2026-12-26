@@ -171,4 +171,16 @@ implemented, reviewed and merged one repo at a time. Each milestone ends with it
     implemented`, and the backend `MEMORY.md` has the spec 012 entry (state, decisions D1–D12, rollout order,
     what was not verified on Postgres).
 
-Count: M1 13 tasks, M2 4, M3 4, M4 3 (24 total).
+## Change 2026-12-26: same-day coffee exits
+
+- [x] **T25. Backend default date by business.** FR-12, FR-27b
+  - Pure `ControlDates.defaultDate(type, business, today)` used by `createControl`; coffee EXIT = today, water
+    unchanged.
+  - Done when: `ControlDatesTest` covers coffee EXIT on a weekday and a Saturday, coffee ENTRY, water EXIT
+    (Saturday -> Monday) and water ENTRY; `./mvnw test` green.
+
+- [ ] **T26. App default date by business.** FR-12
+  - The app's default EXIT date for a coffee route is today; water unchanged.
+  - Done when: jest covers coffee and water defaults; `npx jest` and `npx tsc --noEmit` green; APK 1.2.24.
+
+Count: M1 13 tasks, M2 4, M3 4, M4 3 (24 total), change 2026-12-26: 2.

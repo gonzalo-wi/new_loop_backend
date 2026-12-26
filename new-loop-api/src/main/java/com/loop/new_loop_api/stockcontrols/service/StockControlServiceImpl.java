@@ -16,6 +16,8 @@ import com.loop.new_loop_api.products.repository.ProductRepository;
 import com.loop.new_loop_api.routes.entity.Route;
 import com.loop.new_loop_api.routes.exception.RouteNotFoundException;
 import com.loop.new_loop_api.routes.repository.RouteRepository;
+import com.loop.new_loop_api.common.entity.Business;
+import com.loop.new_loop_api.stockcontrols.domain.ControlDates;
 import com.loop.new_loop_api.stockcontrols.domain.ControlLinesPlanner;
 import com.loop.new_loop_api.stockcontrols.domain.ControlLinesPlanner.Line;
 import com.loop.new_loop_api.stockcontrols.domain.ControlLinesPlanner.Mode;
@@ -59,7 +61,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -113,7 +114,7 @@ public class StockControlServiceImpl implements StockControlService {
     public StockControlResponse createControl(CreateStockControlRequest request) {
         var branch   = findBranchById(request.getBranchId());
         var route    = findRouteById(request.getRouteId());
-        var date     = resolveControlDate(request.getType(), request.getControlDate());
+        var date     = resolveControlDate(request.getType(), route.getBusiness(), request.getControlDate());
         if (stockControlRepository.existsByTypeAndRouteIdAndControlDateAndStatusNot(
                 request.getType(), route.getId(), date, ControlStatus.CANCELLED)) {
             throw new DuplicateControlException(request.getType(), route.getId(), date);
@@ -468,11 +469,8 @@ public class StockControlServiceImpl implements StockControlService {
                 request.getExchangeQuantity(), request.getObservations());
     }
 
-    private LocalDate resolveControlDate(ControlType type, LocalDate requested) {
-        if (requested != null) return requested;
-        if (type == ControlType.ENTRY) return LocalDate.now();
-        var tomorrow = LocalDate.now().plusDays(1);
-        return tomorrow.getDayOfWeek() == DayOfWeek.SUNDAY ? tomorrow.plusDays(1) : tomorrow;
+    private LocalDate resolveControlDate(ControlType type, Business business, LocalDate requested) {
+        return requested != null ? requested : ControlDates.defaultDate(type, business, LocalDate.now());
     }
 
     private StockControl findControlById(UUID id) {

@@ -83,9 +83,10 @@ retries and corrections that water already has. Nothing changes for water routes
   reject it with an error stating that the business has no active products.
 - FR-11: THE SYSTEM SHALL capture the same quantities for coffee products as for water products: total, full
   and exchange on ENTRY, total on EXIT.
-- FR-12: THE SYSTEM SHALL assign coffee control dates with the same rules as water (ENTRY: today; EXIT: next
-  delivery day, Sunday skipped, or the date the operator chooses), and SHALL not block a date outside what Café
-  accepts; such a send fails with 422 and shows as send error (FR-22).
+- FR-12: THE SYSTEM SHALL default the control date of a coffee control to today (Argentina) for both ENTRY and
+  EXIT, because coffee trucks are loaded and leave the same day; water keeps its rules (ENTRY: today; EXIT: next
+  delivery day, Sunday skipped). The operator can still choose another date, and THE SYSTEM SHALL not block a
+  date outside what Café accepts; such a send fails with 422 and shows as send error (FR-22).
 
 ### Driver acceptance
 - FR-13: WHEN an ENTRY control of a coffee route is submitted, THE SYSTEM SHALL put it in pending driver
@@ -144,8 +145,8 @@ retries and corrections that water already has. Nothing changes for water routes
   control needs at least one product with quantity; water controls keep today's behavior.
 - FR-27a: WHILE the route being controlled is a coffee route, THE SYSTEM SHALL not offer the empty load options
   ("Sale sin carga" / "Vino sin carga") in the app or the panel.
-- FR-27b: WHEN a coffee EXIT control has a control date more than one day ahead (e.g. Saturday for Monday), THE
-  SYSTEM SHALL send it right away with its control date, as water does (see Risks).
+- FR-27b: WHEN an operator chooses a coffee EXIT control date more than one day ahead, THE SYSTEM SHALL send it
+  right away with its control date, as water does (see Risks).
 
 ### Remito
 - FR-28: WHEN the remito of a coffee EXIT control is printed, THE SYSTEM SHALL use the same layout and header
@@ -182,8 +183,9 @@ retries and corrections that water already has. Nothing changes for water routes
 
 ## Edge cases
 - A coffee route with an EXIT made on the same day: the date sent is today, which Café accepts.
-- EXIT dated tomorrow sent before Café's ERP generates tomorrow's routes: Café answers 409; the control stays in
-  send error and is retried every 15 minutes until its control date ends (FR-23a).
+- Coffee EXIT sent before Café's ERP generated the routes of its date (early in the morning for today's default
+  date, or a date picked by hand for tomorrow): Café answers 409; the control stays in send error and is retried
+  every 15 minutes until its control date ends (FR-23a).
 - A 409 EXIT that later gets a different error (e.g. 500): from then on the normal policy applies, counting only
   non-409 attempts; if that error later turns into a 409 again, FR-23a takes over (FR-23b).
 - A 409 caused by a Café configuration problem (e.g. missing receipt type): retried every 15 minutes all day; its
@@ -194,9 +196,8 @@ retries and corrections that water already has. Nothing changes for water routes
 - Café has no idempotency: if Café committed an exit but LOOP got no answer, a retry may create a second remito in
   Café. LOOP logs every attempt with its answer (FR-23d) and shows the remito numbers it stored; duplicates are
   resolved in Café by hand.
-- EXIT whose control date is after tomorrow (e.g. Saturday control for Monday, Sunday skipped, or an operator
-  picking a later date): sent right away (FR-27b); with Café's current setting it answers 422 and the control
-  stays in send error (see Risks).
+- Coffee EXIT whose operator picks a date after tomorrow: sent right away (FR-27b); with Café's current setting it
+  answers 422 and the control stays in send error (see Risks). The default date (today, FR-12) is always accepted.
 - A coffee control whose quantities are all zero, on creation, edit, resubmission after a driver rejection or
   correction: rejected (FR-27).
 - A product that became inactive or changed business after the control was created: its line stays on the control
@@ -224,9 +225,9 @@ retries and corrections that water already has. Nothing changes for water routes
 
 ## Risks
 - The R060 remito numbering issue reported for Café is on Lavazza's side; LOOP prints what Café returns.
-- Dependency on Lavazza: Café currently accepts exits only for today or tomorrow (their server setting
-  `CAFE_PRODUCTS_SALIDA_DIAS_ADELANTE=1`). Lavazza must raise it to 2 for Saturday exits dated Monday; until then
-  those sends end in a validation error (422, automatic retries do not help) and are visible as send error.
+- Café accepts exits only for today or tomorrow (their server setting `CAFE_PRODUCTS_SALIDA_DIAS_ADELANTE=1`).
+  Coffee exits default to today (FR-12), so only a date picked by hand after tomorrow ends in a validation error
+  (422, automatic retries do not help), visible as send error.
 - Café has no idempotency: a retry after a lost answer may create a duplicate remito in Café, resolved there by
   hand.
 - Café's entry uses its own "today" (Argentina): an ENTRY approved after midnight is recorded by Café on the
@@ -241,7 +242,7 @@ ENTRY accepted by the driver and sent.
 None. Answered by the owner (2026-12-25):
 - All-zero coffee controls are not allowed (FR-27, FR-27a).
 - Coffee exits answered 409 keep retrying every 15 minutes until the control date ends (FR-23a to FR-23c).
-- Coffee exits dated more than one day ahead are sent like water, right away (FR-27b; Lavazza dependency in Risks).
+- Coffee exits dated more than one day ahead are sent like water, right away (FR-27b).
 - A route with controls cannot change business (FR-5).
 
 ## Changes after approval (2026-12-25)
@@ -252,3 +253,9 @@ Decided by the owner while planning:
 - FR-22: a 2xx answer without `success: true` or with an unreadable body is a send error.
 - FR-26: the environment value is compared ignoring case.
 - Cancelled controls of a route that later changes business show the route's new business (no new column).
+
+## Changes after approval (2026-12-26)
+Decided by the owner after the first deploy:
+- FR-12: coffee EXIT controls default to today, not to the next delivery day: coffee trucks are loaded and leave
+  the same day. FR-27b, the matching edge case and the Café date risk were reworded; Lavazza no longer needs to
+  accept exits two days ahead.
