@@ -36,7 +36,7 @@ LOOP is split across three repos on this machine. Before searching, use this map
 
 Where common things live:
 - **Exit remito PDF** — built by the backend (`stockcontrols/pdf/RemitoPdfGenerator.java`, A5 page). Front and app only download it.
-- **Stock control dates** — EXIT `controlDate` = next delivery day (Sunday skipped), ENTRY = today. Backend `resolveControlDate`, app `computeDefaultDate`. `GET /stock-controls`: `from`/`to` filter `controlDate`; `createdFrom`/`createdTo` filter the creation day (what the panel uses for "today").
+- **Stock control dates** — EXIT `controlDate` = next delivery day (Sunday skipped) for water routes and today for coffee routes (coffee trucks load and leave the same day), ENTRY = today. Backend `ControlDates.defaultDate`, app `defaultControlDate` (`features/stock-controls/lib/controlDate.ts`). `GET /stock-controls`: `from`/`to` filter `controlDate`; `createdFrom`/`createdTo` filter the creation day (what the panel uses for "today").
 - **Corrections of controls sent to Aguas** — `POST /stock-controls/{id}/correct`: ENTRY only, roles SUPERVISOR and ADMIN, reason required; re-sends to Aguas.
 - **Truck GPS** — backend `fleet/` + `integrations/powerFleet/`; front `deliveries/components/TruckLocationModal.tsx`; app `app/(tabs)/fleet.tsx` (opens maps via `geo:` on Android).
 - **App auto-update** — backend `/app/version` + `/app/download/{file}`; app `features/app-update/`; panel `features/app-version/`.

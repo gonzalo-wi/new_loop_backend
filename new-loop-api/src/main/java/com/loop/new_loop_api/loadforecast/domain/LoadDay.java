@@ -5,7 +5,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.stream.IntStream;
 
-/** Trucks are loaded for the next delivery day, the same date an exit control created today gets. */
+/** Water trucks are loaded for the next delivery day, the same date a water exit control created today gets. */
 public final class LoadDay {
 
     static final int REFERENCE_WEEKS = 4;

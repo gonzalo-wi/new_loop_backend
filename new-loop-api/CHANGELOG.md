@@ -44,6 +44,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 - Observabilidad del backend: métricas de rendimiento, errores y eventos clave de negocio (controles enviados/rechazados/corregidos a Aguas, movimientos de dispenser, llamadas a integraciones externas) ahora se pueden monitorear en tiempo real desde Grafana, alimentado por Prometheus. El stack se levanta junto con la app vía `docker compose up`.
 
 ### Changed
+- Salidas de café con fecha de hoy: si el control de salida de un reparto de café no trae `controlDate`, toma la fecha de hoy en lugar del próximo día de reparto, porque los camiones de café se cargan y salen el mismo día. Las salidas de agua no cambian. Ver spec 012.
 - Un reparto con controles no cancelados ya no puede cambiar de negocio (`PATCH /routes/{id}` responde 409). El motivo de un remito no disponible pasa a ser "the control has no remito number yet", porque ya no depende solo de Aguas.
 - Pendientes de llegada (`GET /stock-controls/pending-arrivals`): los repartos que faltan llegar ahora vienen ordenados por sucursal y después por número de reparto (Rto 2 antes que Rto 10; los códigos sin número al final). Cuáles son los pendientes no cambia, y el panel y la app toman el orden nuevo sin actualizarse.
 - Las series de dispensers se mandan a Odoo siempre en mayúsculas (despacho y validación), porque Odoo las compara distinguiendo mayúsculas y las guarda así.

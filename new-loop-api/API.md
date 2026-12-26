@@ -58,7 +58,8 @@
 ### Fecha de control (`controlDate`)
 
 - Si no se envía `controlDate` en el body, el sistema la calcula automáticamente:
-  - `EXIT`: mañana. Si mañana es domingo, salta al lunes (la operación es de lunes a sábado).
+  - `EXIT` de un reparto de agua: mañana. Si mañana es domingo, salta al lunes (la operación es de lunes a sábado).
+  - `EXIT` de un reparto de café: hoy (los camiones de café se cargan y salen el mismo día).
   - `ENTRY`: hoy.
 - Si se envía `controlDate`, se usa esa fecha sin importar el tipo. Útil para controles fuera del flujo normal.
 

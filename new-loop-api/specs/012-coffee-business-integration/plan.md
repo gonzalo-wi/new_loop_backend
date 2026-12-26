@@ -202,7 +202,8 @@ Changed:
   - `replaceItems(control, items, mode)`: remembers the products already on the control before clearing,
     then uses the planner; `updateControl` passes `RESUBMIT` when the control was `REJECTED_BY_DRIVER`,
     otherwise `EDIT`; `correctControl` passes `CORRECT`. FR-9, FR-9a, FR-27.
-  - Events carry the route's business. Dates, approval, rejection and correction rules unchanged. FR-12 to
+  - Events carry the route's business. The default control date depends on the route's business
+    (`ControlDates.defaultDate`, change 2026-12-26); approval, rejection and correction rules unchanged. FR-12 to
     FR-15, FR-27b, FR-30.
   - `remitoUnavailableReason`: generic wording. FR-29.
 - `stockcontrols/dto/StockControlResponse.java`, `StockControlMapper` — `business` from the route. FR-32.
@@ -556,7 +557,7 @@ with remito, coffee ENTRY accepted by the driver.
 | FR-7, FR-10, FR-11 | `ControlLinesPlanner`, `StockControlServiceImpl.createControl` |
 | FR-8 | `GET /products?business=`; panel `StockControlFormModal`; app `productsApi`, screens |
 | FR-9, FR-9b | `ControlLinesPlanner`, `UsefulLine`, `ProductBusinessMismatchException` |
-| FR-12, FR-27b | unchanged `resolveControlDate`; Café 422 shows as send error via `CafeAnswer` |
+| FR-12, FR-27b | `ControlDates.defaultDate(type, business, today)` (pure, coffee EXIT = today); Café 422 shows as send error via `CafeAnswer` |
 | FR-13, FR-14, FR-15 | unchanged approve/reject/create flow; events → `StockControlSendListener` |
 | FR-16 | `StockControlSender`, `StockControlSenders`, events with business |
 | FR-17, FR-18, FR-19 | `CafeRequestMapper`, `UsefulLine`, `CafeRouteNumber`, Café DTOs, `CafeClient` |
